@@ -9,18 +9,19 @@ namespace DiepMultiplayer
         public static ArenaSpawner Instance { get; private set; }
 
         [Header("Arena Bounds")]
-        public float minX = -30f;
-        public float maxX = 30f;
-        public float minZ = -30f;
-        public float maxZ = 30f;
+        public float minX = -62f;
+        public float maxX = 62f;
+        public float minZ = -62f;
+        public float maxZ = 62f;
 
-        [Header("Prefabs")]
+        [Header("Prefabs & Environment")]
         public GameObject ammoOrbPrefab;
         public GameObject powerUpPrefab;
+        public Material tronSkyboxMaterial;
 
         [Header("Spawn Counts")]
         public int initialAmmoOrbCount = 0;
-        public int initialPowerUpCount = 10;
+        public int initialPowerUpCount = 22;
 
         private List<PowerUpItem> activePowerUps = new List<PowerUpItem>();
 
@@ -38,6 +39,15 @@ namespace DiepMultiplayer
 
         private void ApplyTronArenaTheme()
         {
+            if (tronSkyboxMaterial != null)
+            {
+                RenderSettings.skybox = tronSkyboxMaterial;
+                if (Camera.main != null)
+                {
+                    Camera.main.clearFlags = CameraClearFlags.Skybox;
+                }
+            }
+
             // Apply glowing Tron Cyber Grid texture to ArenaFloor
             GameObject floor = GameObject.Find("ArenaFloor");
             if (floor != null)
@@ -49,11 +59,11 @@ namespace DiepMultiplayer
                     Material floorMat = new Material(floorRenderer.sharedMaterial != null ? floorRenderer.sharedMaterial : new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")));
                     floorMat.color = Color.white;
                     floorMat.mainTexture = gridTex;
-                    floorMat.mainTextureScale = new Vector2(24f, 24f);
+                    floorMat.mainTextureScale = new Vector2(48f, 48f);
                     if (floorMat.HasProperty("_BaseMap"))
                     {
                         floorMat.SetTexture("_BaseMap", gridTex);
-                        floorMat.SetTextureScale("_BaseMap", new Vector2(24f, 24f));
+                        floorMat.SetTextureScale("_BaseMap", new Vector2(48f, 48f));
                     }
                     floorRenderer.material = floorMat;
                 }
@@ -184,6 +194,12 @@ namespace DiepMultiplayer
 
         private PowerUpType GetRandomPowerUpType()
         {
+            if (GameManager.IsBombTagMode)
+            {
+                // Di mode Bomb Tag hanya ada SpeedUp dan Shield
+                return Random.value < 0.5f ? PowerUpType.SpeedBoost : PowerUpType.Shield;
+            }
+
             // 1 = SpeedBoost, 2 = Shield, 3 = TrailBoost, 4 = EMP
             int p = Random.Range(1, 5);
             return (PowerUpType)p;

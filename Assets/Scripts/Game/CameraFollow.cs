@@ -5,13 +5,14 @@ namespace DiepMultiplayer
     public class CameraFollow : MonoBehaviour
     {
         public Transform target;
-        public Vector3 offset = new Vector3(0f, 24f, -13f);
+        public Vector3 offset = new Vector3(0f, 22f, -16f);
+        public float pitchAngle = 54f;
         public float smoothTime = 0.10f;
         private Vector3 currentVelocity = Vector3.zero;
 
         private void Start()
         {
-            transform.rotation = Quaternion.Euler(62f, 0f, 0f);
+            transform.rotation = Quaternion.Euler(pitchAngle, 0f, 0f);
         }
 
         public void SetTarget(Transform newTarget)
@@ -44,7 +45,7 @@ namespace DiepMultiplayer
 
             Vector3 desiredPosition = target.position + offset;
             transform.position = Vector3.SmoothDamp(transform.position, desiredPosition, ref currentVelocity, smoothTime);
-            transform.rotation = Quaternion.Euler(62f, 0f, 0f);
+            transform.rotation = Quaternion.Euler(pitchAngle, 0f, 0f);
         }
     }
 }

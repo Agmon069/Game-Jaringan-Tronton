@@ -116,12 +116,12 @@ TextureImporter:
       name: UI-cyber-exit_0
       rect:
         serializedVersion: 2
-        x: 0
-        y: 0
-        width: 791
-        height: 802
+        x: 72
+        y: 75
+        width: 653
+        height: 618
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -138,7 +138,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: 128482e9f71a98247b65e56f46eb57ab
     internalID: 0
     vertices: []
     indices: 

@@ -127,6 +127,39 @@ namespace DiepMultiplayer
             return vfx;
         }
 
+        public static TronExplosionVFX SpawnCrashFromPrefab(GameObject explosionPrefab, Vector3 position, Vector3 crashDir, bool playAudio = false)
+        {
+            GameObject prefab = explosionPrefab != null
+                ? explosionPrefab
+                : (Resources.Load<GameObject>("TronExplosion_Cyan") ?? Resources.Load<GameObject>("TronExplosionVFX"));
+
+            GameObject instance;
+            if (prefab != null)
+            {
+                instance = Instantiate(prefab, position, Quaternion.identity);
+            }
+            else
+            {
+                instance = new GameObject("TronExplosion_Cyan");
+                instance.transform.position = position;
+            }
+
+            TronExplosionVFX vfx = instance.GetComponent<TronExplosionVFX>();
+            if (vfx == null)
+            {
+                vfx = instance.AddComponent<TronExplosionVFX>();
+                vfx.neonColor = new Color(0.0f, 0.95f, 1.0f, 1.0f);
+                vfx.explosionScale = 0.95f;
+            }
+
+            vfx.playOnStart = false;
+            vfx.loopInShowcase = false;
+            vfx.autoDestroyWhenFinished = true;
+            vfx.playSound = playAudio;
+            vfx.TriggerCrashExplosion(crashDir, vfx.neonColor, vfx.explosionScale, playAudio);
+            return vfx;
+        }
+
         private void Awake()
         {
             EnsureHierarchyBuilt();

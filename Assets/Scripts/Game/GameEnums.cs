@@ -1,5 +1,11 @@
 namespace DiepMultiplayer
 {
+    public enum GameModeType
+    {
+        Tron = 0,
+        BombTag = 1
+    }
+
     public enum PowerUpType
     {
         None = 0,

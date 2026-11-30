@@ -82,6 +82,7 @@ namespace DiepMultiplayer
             }
 
             SetupTronCycleVisuals(GetAssignedNeonColor(isLocal, actorNumber));
+            ConfigureColliderForGameMode();
             InitializeDirectionAndTrail(GetDirectionTowardsCenter(transform.position));
             networkPosition = transform.position;
             networkRotation = transform.rotation;
@@ -213,10 +214,14 @@ namespace DiepMultiplayer
                 }
             }
 
-            TronExplosionVFX.SpawnCrash(transform.position, moveDirection, cycleNeonColor, 1.0f, false);
+            GameObject vfxPrefab = explosionVfxPrefab != null
+                ? explosionVfxPrefab
+                : (GameManager.Instance != null ? GameManager.Instance.explosionVfxPrefab : null);
+            TronExplosionVFX.SpawnCrashFromPrefab(vfxPrefab, transform.position, moveDirection, false);
 
             // Hapus semua jejak cahaya milik player yang mati
             ClearAllTrails();
+            SetBombActive(false);
             currentHealth = 0;
 
             // Sembunyikan kendaraan untuk semua client
@@ -259,7 +264,14 @@ namespace DiepMultiplayer
             {
                 if (GameManager.Instance != null)
                 {
-                    GameManager.Instance.OnLocalPlayerDied(attackerName);
+                    if (GameManager.IsBombTagMode)
+                    {
+                        GameManager.Instance.OnLocalPlayerEliminatedInBombTag(attackerName);
+                    }
+                    else
+                    {
+                        GameManager.Instance.OnLocalPlayerDied(attackerName);
+                    }
                 }
             }
         }
@@ -283,8 +295,10 @@ namespace DiepMultiplayer
         public void RPC_RespawnPlayer(Vector3 spawnPos)
         {
             ClearAllTrails();
+            SetBombActive(false);
             currentHealth = maxHealth;
             ResetPowerUps();
+            ConfigureColliderForGameMode();
 
             // Reset kill count dan ranking kembali menjadi 0 saat restart
             kills = 0;

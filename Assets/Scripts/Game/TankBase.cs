@@ -130,8 +130,14 @@ namespace DiepMultiplayer
         public float boostedTrailWidth = 0.80f;
         public float trailHeight = 1.1f;
         public float segmentStepDistance = 0.65f;
-        public float arenaBoundLimit = 33.4f;
+        public float arenaBoundLimit = 68.4f;
         public float spawnGraceTimer = 0.5f;
+
+        [Header("VFX & Bomb Tag")]
+        public GameObject explosionVfxPrefab;
+        public GameObject overheadBombVisual;
+        public bool hasBomb = false;
+        private Vector3 baseOverheadBombScale = Vector3.one;
 
         public Color cycleNeonColor = new Color(0f, 0.95f, 1f);
         protected Vector3 lastTrailPoint;
@@ -158,6 +164,30 @@ namespace DiepMultiplayer
             currentMoveSpeed = baseMoveSpeed;
             currentFireRate = baseFireRate;
             SetWeaponVisual(PowerUpType.None);
+            if (overheadBombVisual != null)
+            {
+                baseOverheadBombScale = overheadBombVisual.transform.localScale;
+                overheadBombVisual.SetActive(false);
+            }
+        }
+
+        protected void ConfigureColliderForGameMode()
+        {
+            Collider col = GetComponent<Collider>();
+            if (col != null)
+            {
+                col.isTrigger = GameManager.IsBombTagMode;
+            }
+        }
+
+        public void SetBombActive(bool active)
+        {
+            hasBomb = active;
+            if (overheadBombVisual != null)
+            {
+                overheadBombVisual.SetActive(active);
+                overheadBombVisual.transform.localScale = baseOverheadBombScale;
+            }
         }
 
         protected virtual void Update()
@@ -168,6 +198,24 @@ namespace DiepMultiplayer
             }
 
             UpdatePowerUpTimer();
+            UpdateOverheadBombVisual();
+        }
+
+        private void UpdateOverheadBombVisual()
+        {
+            if (overheadBombVisual == null) return;
+            if (overheadBombVisual.activeSelf != hasBomb)
+            {
+                overheadBombVisual.SetActive(hasBomb);
+            }
+            if (!hasBomb) return;
+
+            overheadBombVisual.transform.Rotate(Vector3.up, 150f * Time.deltaTime, Space.World);
+            float tLeft = GameManager.Instance != null ? GameManager.Instance.bombTimer : 10f;
+            float pulseSpeed = tLeft < 4f ? 14f : 5f;
+            float pulseAmp = tLeft < 4f ? 0.22f : 0.08f;
+            float factor = 1f + Mathf.Sin(Time.time * pulseSpeed) * pulseAmp;
+            overheadBombVisual.transform.localScale = baseOverheadBombScale * factor;
         }
 
         protected virtual void OnDisable()
@@ -381,8 +429,8 @@ namespace DiepMultiplayer
 
         protected void ExecuteTurn(Vector3 newCardinalDir)
         {
-            // Seal trail segment right up to the turn corner
-            if (trailInitialized && spawnGraceTimer <= 0.25f)
+            // Seal trail segment right up to the turn corner (Tron mode only)
+            if (!GameManager.IsBombTagMode && trailInitialized && spawnGraceTimer <= 0.25f)
             {
                 Vector3 cornerPos = transform.position;
                 cornerPos.y = 0.5f;
@@ -401,6 +449,7 @@ namespace DiepMultiplayer
 
         protected void UpdateTrailSpawning()
         {
+            if (GameManager.IsBombTagMode) return;
             if (currentHealth <= 0 || !gameObject.activeInHierarchy) return;
 
             Vector3 rearPos = GetRearEmitterPosition();
@@ -515,9 +564,9 @@ namespace DiepMultiplayer
             // 1. Check Arena Outer Boundary Walls
             if (Mathf.Abs(pos.x) >= arenaBoundLimit || Mathf.Abs(pos.z) >= arenaBoundLimit)
             {
-                if (isShieldActive || spawnGraceTimer > 0f)
+                if (isShieldActive || spawnGraceTimer > 0f || GameManager.IsBombTagMode)
                 {
-                    // Auto-bounce / turn 90 degrees inside arena when Shielded
+                    // Auto-bounce / turn 90 degrees inside arena when Shielded or in Bomb Tag
                     pos.x = Mathf.Clamp(pos.x, -arenaBoundLimit + 0.6f, arenaBoundLimit - 0.6f);
                     pos.z = Mathf.Clamp(pos.z, -arenaBoundLimit + 0.6f, arenaBoundLimit - 0.6f);
                     transform.position = pos;
@@ -536,18 +585,24 @@ namespace DiepMultiplayer
             if (spawnGraceTimer > 0f) return;
 
             // 2. Check Overlap at Front Nose of Light Cycle / Car
-            Vector3 nosePos = transform.position + moveDirection * 0.85f;
-            Collider[] hits = Physics.OverlapSphere(nosePos, 0.45f);
+            Vector3 nosePos = GameManager.IsBombTagMode
+                ? (transform.position + moveDirection * 0.55f)
+                : (transform.position + moveDirection * 0.85f);
+            float checkRadius = GameManager.IsBombTagMode ? 0.95f : 0.45f;
+            Collider[] hits = Physics.OverlapSphere(nosePos, checkRadius);
             foreach (Collider hit in hits)
             {
                 if (hit == null) continue;
 
-                TronTrailSegment seg = hit.GetComponent<TronTrailSegment>();
-                if (seg != null)
+                if (!GameManager.IsBombTagMode)
                 {
-                    OnHitTrailSegment(seg);
-                    if (currentHealth <= 0) return;
-                    continue;
+                    TronTrailSegment seg = hit.GetComponent<TronTrailSegment>();
+                    if (seg != null)
+                    {
+                        OnHitTrailSegment(seg);
+                        if (currentHealth <= 0) return;
+                        continue;
+                    }
                 }
 
                 TankBase otherCycle = hit.GetComponentInParent<TankBase>();
@@ -578,42 +633,41 @@ namespace DiepMultiplayer
             if (seg == null || currentHealth <= 0 || spawnGraceTimer > 0f) return;
             if (!IsAuthoritativeInstance()) return;
 
-            bool isOwnSegment = (seg.ownerActorNumber == actorNumber && seg.ownerIsBot == isBot);
+            bool isOwnSegment = (seg.ownerTank == this) || (seg.ownerActorNumber == actorNumber && seg.ownerIsBot == isBot);
 
-            // Ignore the freshly emitted trail right behind our own rear wheel
-            if (isOwnSegment && (Time.time - seg.spawnTime) < 0.6f)
+            // Own trail never kills the owner
+            if (isOwnSegment)
             {
                 return;
             }
 
             if (isShieldActive)
             {
-                if (!isOwnSegment)
+                if (SoundManager.Instance != null)
                 {
-                    if (SoundManager.Instance != null)
-                    {
-                        SoundManager.Instance.PlayShieldBlock(transform.position);
-                    }
-                    Destroy(seg.gameObject);
+                    SoundManager.Instance.PlayShieldBlock(transform.position);
                 }
+                Destroy(seg.gameObject);
                 return;
             }
 
-            if (isOwnSegment)
-            {
-                CrashIntoWallOrSelf("Jejak Sendiri");
-            }
-            else
-            {
-                currentHealth = 0;
-                Die(seg.ownerName, seg.ownerActorNumber, seg.ownerIsBot);
-            }
+            currentHealth = 0;
+            Die(seg.ownerName, seg.ownerActorNumber, seg.ownerIsBot);
         }
 
         public virtual void OnHitOtherCycle(TankBase otherCycle)
         {
             if (otherCycle == null || otherCycle == this || currentHealth <= 0 || spawnGraceTimer > 0f) return;
             if (!IsAuthoritativeInstance()) return;
+
+            if (GameManager.IsBombTagMode)
+            {
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.TryHandleBombTagTouch(this, otherCycle);
+                }
+                return;
+            }
 
             if (isShieldActive)
             {

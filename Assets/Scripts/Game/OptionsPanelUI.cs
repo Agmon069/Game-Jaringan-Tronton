@@ -55,33 +55,23 @@ namespace DiepMultiplayer
             if (existing != null)
             {
                 _instance = existing;
-                DontDestroyOnLoad(existing.gameObject);
                 return;
             }
 
+            // Fallback only if scene has no OptionsPanelUI in Hierarchy
             GameObject prefab = Resources.Load<GameObject>("OptionsOverlayPrefab");
             if (prefab != null)
             {
                 GameObject go = Instantiate(prefab);
                 go.name = "OptionsOverlayCanvas";
                 _instance = go.GetComponent<OptionsPanelUI>();
-                DontDestroyOnLoad(go);
             }
         }
 
         private void Awake()
         {
-            if (_instance != null && _instance != this)
-            {
-                Destroy(gameObject);
-                return;
-            }
-
             _instance = this;
-            DontDestroyOnLoad(gameObject);
-
             BindListeners();
-            SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void Start()
@@ -95,15 +85,8 @@ namespace DiepMultiplayer
         {
             if (_instance == this)
             {
-                SceneManager.sceneLoaded -= OnSceneLoaded;
+                _instance = null;
             }
-        }
-
-        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
-        {
-            CloseOptions();
-            RefreshSceneMode(scene.name);
-            SyncUIFromSettings();
         }
 
         private void RefreshSceneMode(string sceneName)
@@ -111,7 +94,7 @@ namespace DiepMultiplayer
             bool isGameScene = !string.IsNullOrEmpty(sceneName) && sceneName.Contains("Game");
             if (lobbyOptionButton != null)
             {
-                // Di GameScene, tombol Option hanya muncul di panel Game Over saat mati!
+                // Di GameScene, tombol Option tidak muncul saat bermain (hanya dibuka dari panel Game Over saat mati)
                 lobbyOptionButton.gameObject.SetActive(!isGameScene);
             }
         }

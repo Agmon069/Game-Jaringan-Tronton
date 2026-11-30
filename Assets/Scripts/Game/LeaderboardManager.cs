@@ -12,6 +12,8 @@ namespace DiepMultiplayer
         public string name;
         public int kills;
         public bool isLocal;
+        public bool isAlive;
+        public bool hasBomb;
     }
 
     public class LeaderboardManager : MonoBehaviour
@@ -68,7 +70,7 @@ namespace DiepMultiplayer
         private void Update()
         {
             refreshTimer += Time.deltaTime;
-            if (refreshTimer >= 0.5f)
+            if (refreshTimer >= 0.4f)
             {
                 refreshTimer = 0f;
                 RefreshLeaderboard();
@@ -78,6 +80,12 @@ namespace DiepMultiplayer
         public void RefreshLeaderboard()
         {
             if (leaderboardText == null) return;
+
+            if (GameManager.IsBombTagMode)
+            {
+                RefreshBombTagLeaderboard();
+                return;
+            }
 
             List<LeaderboardEntry> entries = new List<LeaderboardEntry>();
 
@@ -122,7 +130,6 @@ namespace DiepMultiplayer
                 });
             }
 
-            // Sort descending by kills
             var sortedEntries = entries.OrderByDescending(e => e.kills).Take(6).ToList();
 
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -134,6 +141,62 @@ namespace DiepMultiplayer
                 string colorTag = entry.isLocal ? "<color=#00FF66>" : "<color=#FFFFFF>";
                 string rankNumber = (i + 1) + ". ";
                 sb.AppendLine($"{colorTag}{rankNumber}{entry.name} : {entry.kills} Kills</color>");
+            }
+
+            leaderboardText.text = sb.ToString();
+        }
+
+        private void RefreshBombTagLeaderboard()
+        {
+            List<LeaderboardEntry> entries = new List<LeaderboardEntry>();
+            TankBase[] allTanks = FindObjectsByType<TankBase>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+            foreach (var t in allTanks)
+            {
+                if (t == null) continue;
+                bool isLocal = (t is PlayerTankController pt && (pt.photonView == null || !PhotonNetwork.IsConnected || pt.photonView.IsMine));
+                entries.Add(new LeaderboardEntry
+                {
+                    name = string.IsNullOrEmpty(t.tankName) ? "Player" : t.tankName,
+                    isLocal = isLocal,
+                    isAlive = (t.gameObject.activeInHierarchy && t.currentHealth > 0),
+                    hasBomb = t.hasBomb
+                });
+            }
+
+            var sorted = entries
+                .OrderByDescending(e => e.isAlive)
+                .ThenByDescending(e => e.hasBomb)
+                .ThenByDescending(e => e.isLocal)
+                .Take(6)
+                .ToList();
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.AppendLine("<b><color=#FF9900>--- BOMB TAG ---</color></b>");
+
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var entry = sorted[i];
+                string status;
+                string colorTag;
+
+                if (!entry.isAlive)
+                {
+                    status = "[GUGUR]";
+                    colorTag = "<color=#777777>";
+                }
+                else if (entry.hasBomb)
+                {
+                    status = "[BOM!]";
+                    colorTag = "<color=#FF4444>";
+                }
+                else
+                {
+                    status = "[SELAMAT]";
+                    colorTag = entry.isLocal ? "<color=#00FF66>" : "<color=#FFFFFF>";
+                }
+
+                sb.AppendLine($"{colorTag}{i + 1}. {entry.name} {status}</color>");
             }
 
             leaderboardText.text = sb.ToString();

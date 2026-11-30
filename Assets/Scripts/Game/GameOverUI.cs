@@ -50,16 +50,13 @@ namespace DiepMultiplayer
             buttonsInitialized = true;
         }
 
-        private void EnsureWhiteLabel(Button btn, string defaultText)
+        private void EnsureWhiteLabel(Button btn, string text)
         {
             if (btn == null) return;
             TMP_Text btnText = btn.GetComponentInChildren<TMP_Text>(true);
             if (btnText != null)
             {
-                if (string.IsNullOrEmpty(btnText.text))
-                {
-                    btnText.text = defaultText;
-                }
+                btnText.text = text;
                 btnText.color = Color.white;
             }
         }
@@ -74,6 +71,7 @@ namespace DiepMultiplayer
             if (titleText != null)
             {
                 titleText.text = "GAME OVER";
+                titleText.color = new Color(1f, 0.25f, 0.2f);
             }
 
             if (killerText != null)
@@ -84,6 +82,76 @@ namespace DiepMultiplayer
             if (statsText != null)
             {
                 statsText.text = "Total Kills: <color=#FFD700>" + kills + "</color>";
+            }
+
+            if (respawnButton != null)
+            {
+                respawnButton.gameObject.SetActive(true);
+                EnsureWhiteLabel(respawnButton, "RESTART");
+            }
+        }
+
+        public void ShowBombTagEliminated(string reason, int survivorsRemaining)
+        {
+            InitButtons();
+
+            if (panel != null) panel.SetActive(true);
+            else gameObject.SetActive(true);
+
+            if (titleText != null)
+            {
+                titleText.text = "TERELIMINASI!";
+                titleText.color = new Color(1f, 0.3f, 0.2f);
+            }
+
+            if (killerText != null)
+            {
+                killerText.text = reason;
+            }
+
+            if (statsText != null)
+            {
+                statsText.text = $"Sisa Pemain Bertahan: <color=#00F0FF>{survivorsRemaining}</color>\nMenunggu pemenang terakhir...";
+            }
+
+            if (respawnButton != null)
+            {
+                bool canRestart = !Photon.Pun.PhotonNetwork.IsConnected || Photon.Pun.PhotonNetwork.IsMasterClient;
+                respawnButton.gameObject.SetActive(canRestart);
+                EnsureWhiteLabel(respawnButton, "RESTART RONDE");
+            }
+        }
+
+        public void ShowBombTagWinner(string winnerName, bool isLocalWinner)
+        {
+            InitButtons();
+
+            if (panel != null) panel.SetActive(true);
+            else gameObject.SetActive(true);
+
+            if (titleText != null)
+            {
+                titleText.text = isLocalWinner ? "KAMU MENANG!" : "RONDE SELESAI";
+                titleText.color = isLocalWinner ? new Color(0.15f, 1f, 0.45f) : new Color(1f, 0.85f, 0.1f);
+            }
+
+            if (killerText != null)
+            {
+                killerText.text = "Pemenang Terakhir: <color=#00F0FF>" + winnerName + "</color>";
+            }
+
+            if (statsText != null)
+            {
+                statsText.text = isLocalWinner
+                    ? "<color=#00FF88>Selamat! Kamu bertahan terakhir dari ledakan bom!</color>"
+                    : "Mode Bomb Tag selesai.";
+            }
+
+            if (respawnButton != null)
+            {
+                bool canRestart = !Photon.Pun.PhotonNetwork.IsConnected || Photon.Pun.PhotonNetwork.IsMasterClient;
+                respawnButton.gameObject.SetActive(canRestart);
+                EnsureWhiteLabel(respawnButton, "MAIN LAGI");
             }
         }
 
@@ -103,7 +171,14 @@ namespace DiepMultiplayer
             Hide();
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.RespawnLocalPlayer();
+                if (GameManager.IsBombTagMode)
+                {
+                    GameManager.Instance.RequestRestartBombTagMatch();
+                }
+                else
+                {
+                    GameManager.Instance.RespawnLocalPlayer();
+                }
             }
         }
 

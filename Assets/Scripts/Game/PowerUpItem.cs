@@ -10,9 +10,20 @@ namespace DiepMultiplayer
         public MeshRenderer meshRenderer;
         public TMP_Text labelText;
 
+        [Header("3D Power-Up Visuals")]
+        public GameObject speedUpVisual;
+        public GameObject shieldVisual;
+        public GameObject lengthUpVisual;
+        public GameObject bombVisual;
+        public Material hologramBaseMaterial;
+
         private Vector3 startPos;
         private float bobSpeed = 3f;
         private float bobHeight = 0.35f;
+
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
+        private MaterialPropertyBlock _mpb;
 
         private void Start()
         {
@@ -28,7 +39,7 @@ namespace DiepMultiplayer
 
             if (labelText != null && Camera.main != null)
             {
-                labelText.transform.rotation = Quaternion.Euler(60f, 0f, 0f);
+                labelText.transform.rotation = Camera.main.transform.rotation;
             }
         }
 
@@ -67,27 +78,40 @@ namespace DiepMultiplayer
             {
                 case PowerUpType.SpeedBoost:
                     boxColor = new Color(0.1f, 1.0f, 0.35f);
-                    text = "SPEED BOOST";
+                    text = "SPEED UP";
                     break;
                 case PowerUpType.Shield:
                     boxColor = new Color(1.0f, 0.88f, 0.1f);
-                    text = "SHIELD (TEMBUS)";
+                    text = "SHIELD";
                     break;
                 case PowerUpType.TrailBoost:
-                    boxColor = new Color(0.0f, 0.88f, 1.0f);
-                    text = "TRAIL BOOST";
+                    boxColor = new Color(0.0f, 0.9f, 1.0f);
+                    text = "LENGTH UP";
                     break;
                 case PowerUpType.EMP:
-                    boxColor = new Color(0.95f, 0.18f, 0.9f);
-                    text = "EMP (HAPUS JEJAK)";
+                    boxColor = new Color(1.0f, 0.2f, 0.85f);
+                    text = "BOMB (EMP)";
                     break;
                 default:
                     boxColor = Color.white;
                     break;
             }
 
-            if (meshRenderer != null)
+            bool has3DVisuals = (speedUpVisual != null || shieldVisual != null || lengthUpVisual != null || bombVisual != null);
+
+            if (speedUpVisual != null) speedUpVisual.SetActive(powerUpType == PowerUpType.SpeedBoost);
+            if (shieldVisual != null) shieldVisual.SetActive(powerUpType == PowerUpType.Shield);
+            if (lengthUpVisual != null) lengthUpVisual.SetActive(powerUpType == PowerUpType.TrailBoost);
+            if (bombVisual != null) bombVisual.SetActive(powerUpType == PowerUpType.EMP);
+
+            if (has3DVisuals)
             {
+                if (meshRenderer != null) meshRenderer.enabled = false;
+                ApplyColorToActiveVisual(boxColor);
+            }
+            else if (meshRenderer != null)
+            {
+                meshRenderer.enabled = true;
                 meshRenderer.material.color = boxColor;
                 if (meshRenderer.material.HasProperty("_EmissionColor"))
                 {
@@ -100,6 +124,39 @@ namespace DiepMultiplayer
             {
                 labelText.text = text;
                 labelText.color = boxColor;
+            }
+        }
+
+        private void ApplyColorToActiveVisual(Color itemColor)
+        {
+            GameObject activeObj = null;
+            switch (powerUpType)
+            {
+                case PowerUpType.SpeedBoost: activeObj = speedUpVisual; break;
+                case PowerUpType.Shield: activeObj = shieldVisual; break;
+                case PowerUpType.TrailBoost: activeObj = lengthUpVisual; break;
+                case PowerUpType.EMP: activeObj = bombVisual; break;
+            }
+
+            if (activeObj == null) return;
+
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+
+            MeshRenderer[] renderers = activeObj.GetComponentsInChildren<MeshRenderer>(true);
+            foreach (var mr in renderers)
+            {
+                if (mr == null) continue;
+                if (hologramBaseMaterial != null)
+                {
+                    Material[] mats = new Material[mr.sharedMaterials.Length];
+                    for (int i = 0; i < mats.Length; i++) mats[i] = hologramBaseMaterial;
+                    mr.sharedMaterials = mats;
+                }
+
+                mr.GetPropertyBlock(_mpb);
+                _mpb.SetColor(ColorId, itemColor);
+                _mpb.SetColor(RimColorId, itemColor * 2.1f);
+                mr.SetPropertyBlock(_mpb);
             }
         }
 

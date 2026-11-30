@@ -66,6 +66,7 @@ namespace DiepMultiplayer
 
             int colorSeed = actorNumber > 0 ? actorNumber : GetInstanceID();
             SetupTronCycleVisuals(GetAssignedNeonColor(false, colorSeed));
+            ConfigureColliderForGameMode();
             InitializeDirectionAndTrail(PlayerTankController.GetDirectionTowardsCenter(transform.position));
             networkPosition = transform.position;
             networkRotation = transform.rotation;
@@ -137,6 +138,12 @@ namespace DiepMultiplayer
         {
             if (currentHealth <= 0) return;
 
+            if (GameManager.IsBombTagMode)
+            {
+                HandleBombTagAI();
+                return;
+            }
+
             float forwardClear = GetClearDistanceInDirection(moveDirection, 28f);
             Vector3 leftDir = SnapToCardinal(Vector3.Cross(moveDirection, Vector3.up));
             Vector3 rightDir = -leftDir;
@@ -172,7 +179,7 @@ namespace DiepMultiplayer
                 float rightClear = GetClearDistanceInDirection(rightDir, 28f);
 
                 // Try seeking nearby power-up
-                PowerUpItem targetPU = FindNearestPowerUp(22f);
+                PowerUpItem targetPU = FindNearestPowerUp(35f);
                 if (targetPU != null)
                 {
                     Vector3 toPU = (targetPU.transform.position - transform.position).normalized;
@@ -208,6 +215,131 @@ namespace DiepMultiplayer
             }
         }
 
+        private void HandleBombTagAI()
+        {
+            float forwardWallDist = GetWallDistanceInDirection(moveDirection);
+            Vector3 leftDir = SnapToCardinal(Vector3.Cross(moveDirection, Vector3.up));
+            Vector3 rightDir = -leftDir;
+
+            float dangerThreshold = (currentPowerUp == PowerUpType.SpeedBoost) ? 9f : 6.5f;
+            if (forwardWallDist < dangerThreshold)
+            {
+                float leftWall = GetWallDistanceInDirection(leftDir);
+                float rightWall = GetWallDistanceInDirection(rightDir);
+                RequestTurn90(leftWall >= rightWall ? leftDir : rightDir);
+                nextAITurnTime = Time.time + 0.35f;
+                return;
+            }
+
+            if (Time.time < nextAITurnTime) return;
+
+            if (hasBomb)
+            {
+                // Chase nearest living opponent to pass the bomb!
+                TankBase target = FindNearestLivingOpponent();
+                if (target != null)
+                {
+                    Vector3 desired = PickBestCardinalTowardsOrAway(target.transform.position, true, moveDirection, leftDir, rightDir);
+                    if (desired != moveDirection)
+                    {
+                        RequestTurn90(desired);
+                    }
+                    nextAITurnTime = Time.time + Random.Range(0.32f, 0.55f);
+                    return;
+                }
+            }
+            else
+            {
+                // Flee from bomb holder if nearby, otherwise pick up SpeedUp/Shield
+                TankBase bombHolder = GameManager.Instance != null ? GameManager.Instance.GetBombHolderTank() : null;
+                if (bombHolder != null && bombHolder != this && Vector3.Distance(transform.position, bombHolder.transform.position) < 28f)
+                {
+                    Vector3 desired = PickBestCardinalTowardsOrAway(bombHolder.transform.position, false, moveDirection, leftDir, rightDir);
+                    if (desired != moveDirection)
+                    {
+                        RequestTurn90(desired);
+                    }
+                    nextAITurnTime = Time.time + Random.Range(0.35f, 0.65f);
+                    return;
+                }
+
+                PowerUpItem targetPU = FindNearestPowerUp(42f);
+                if (targetPU != null)
+                {
+                    Vector3 desired = PickBestCardinalTowardsOrAway(targetPU.transform.position, true, moveDirection, leftDir, rightDir);
+                    if (desired != moveDirection)
+                    {
+                        RequestTurn90(desired);
+                        nextAITurnTime = Time.time + Random.Range(0.55f, 1.0f);
+                        return;
+                    }
+                }
+
+                if (Random.value < 0.35f)
+                {
+                    float lw = GetWallDistanceInDirection(leftDir);
+                    float rw = GetWallDistanceInDirection(rightDir);
+                    if (lw > 12f || rw > 12f)
+                    {
+                        RequestTurn90(lw > rw ? leftDir : rightDir);
+                    }
+                }
+            }
+
+            nextAITurnTime = Time.time + Random.Range(0.6f, 1.2f);
+        }
+
+        private float GetWallDistanceInDirection(Vector3 dir)
+        {
+            dir = SnapToCardinal(dir);
+            Vector3 pos = transform.position;
+            if (dir.x > 0.5f) return arenaBoundLimit - pos.x;
+            if (dir.x < -0.5f) return pos.x - (-arenaBoundLimit);
+            if (dir.z > 0.5f) return arenaBoundLimit - pos.z;
+            return pos.z - (-arenaBoundLimit);
+        }
+
+        private Vector3 PickBestCardinalTowardsOrAway(Vector3 targetPos, bool towards, Vector3 fwd, Vector3 left, Vector3 right)
+        {
+            Vector3[] candidates = new Vector3[] { fwd, left, right };
+            Vector3 bestDir = fwd;
+            float bestScore = float.MinValue;
+
+            foreach (var dir in candidates)
+            {
+                if (GetWallDistanceInDirection(dir) < 7f) continue;
+
+                Vector3 samplePos = transform.position + dir * 6f;
+                float dist = Vector3.Distance(samplePos, targetPos);
+                float score = towards ? -dist : dist;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestDir = dir;
+                }
+            }
+
+            return bestDir;
+        }
+
+        private TankBase FindNearestLivingOpponent()
+        {
+            TankBase[] all = FindObjectsByType<TankBase>(FindObjectsSortMode.None);
+            TankBase best = null;
+            float minDist = float.MaxValue;
+            foreach (var t in all)
+            {
+                if (t == null || t == this || !t.gameObject.activeInHierarchy || t.currentHealth <= 0) continue;
+                float d = Vector3.Distance(transform.position, t.transform.position);
+                if (d < minDist)
+                {
+                    minDist = d;
+                    best = t;
+                }
+            }
+            return best;
+        }
+
         private float GetClearDistanceInDirection(Vector3 dir, float maxCheckDist)
         {
             dir = SnapToCardinal(dir);
@@ -232,10 +364,9 @@ namespace DiepMultiplayer
                 TronTrailSegment seg = h.collider.GetComponent<TronTrailSegment>();
                 if (seg != null)
                 {
-                    // If Shield is active, enemy trails aren't fatal obstacles
-                    bool isOwn = (seg.ownerActorNumber == actorNumber && seg.ownerIsBot == isBot);
-                    if (isOwn && (Time.time - seg.spawnTime) < 0.5f) continue;
-                    if (isShieldActive && !isOwn) continue;
+                    // Own trail is safe; if Shield is active, enemy trails aren't fatal obstacles either
+                    bool isOwn = (seg.ownerTank == this) || (seg.ownerActorNumber == actorNumber && seg.ownerIsBot == isBot);
+                    if (isOwn || isShieldActive) continue;
 
                     if (h.distance < minDist) minDist = h.distance;
                     continue;
@@ -301,7 +432,7 @@ namespace DiepMultiplayer
                     }
                 }
 
-                if (GameManager.Instance != null)
+                if (GameManager.Instance != null && !GameManager.IsBombTagMode)
                 {
                     GameManager.Instance.RespawnBotAfterDelay(this, 3.0f);
                 }
@@ -325,10 +456,14 @@ namespace DiepMultiplayer
                 SoundManager.Instance.PlayExplosion(transform.position);
             }
 
-            TronExplosionVFX.SpawnCrash(transform.position, moveDirection, cycleNeonColor, 1.0f, false);
+            GameObject vfxPrefab = explosionVfxPrefab != null
+                ? explosionVfxPrefab
+                : (GameManager.Instance != null ? GameManager.Instance.explosionVfxPrefab : null);
+            TronExplosionVFX.SpawnCrashFromPrefab(vfxPrefab, transform.position, moveDirection, false);
 
             // Hapus semua jejak cahaya milik bot yang mati
             ClearAllTrails();
+            SetBombActive(false);
             currentHealth = 0;
 
             gameObject.SetActive(false);
@@ -372,8 +507,10 @@ namespace DiepMultiplayer
         public override void Respawn()
         {
             ClearAllTrails();
+            SetBombActive(false);
             currentHealth = maxHealth;
             ResetPowerUps();
+            ConfigureColliderForGameMode();
 
             Vector3 spawnPos = GameManager.Instance != null ? GameManager.Instance.GetRandomSpawnPosition() : Vector3.zero;
             transform.position = spawnPos;

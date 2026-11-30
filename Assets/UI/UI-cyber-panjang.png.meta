@@ -116,13 +116,13 @@ TextureImporter:
       name: UI-cyber-panjang_0
       rect:
         serializedVersion: 2
-        x: 0
-        y: 0
-        width: 1842
-        height: 832
+        x: 52
+        y: 117
+        width: 1730
+        height: 598
       alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 560, y: 175, z: 250, w: 195}
       customData: 
       outline: []
       physicsShape: []
@@ -138,7 +138,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: 6ae8d214dd8728542abea5273a1c97d6
     internalID: 0
     vertices: []
     indices: 

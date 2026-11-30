@@ -50,6 +50,12 @@ MonoBehaviour:
   - RPC_SyncBotIdentity
   - RPC_TriggerBotEMP
   - RPC_TriggerPlayerEMP
+  - RPC_AnnounceBombTagWinner
+  - RPC_ExplodeBombHolder
+  - RPC_RequestBombTransfer
+  - RPC_RestartBombTagMatch
+  - RPC_SetBombHolder
+  - RPC_SyncBombTimer
   DisableAutoOpenWizard: 1
   ShowSettings: 0
   DevRegionSetOnce: 0
