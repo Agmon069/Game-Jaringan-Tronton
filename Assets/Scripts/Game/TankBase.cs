@@ -539,20 +539,10 @@ namespace DiepMultiplayer
                 }
             }
 
-            // Spawn visual EMP Shockwave ring
-            GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "EMPShockwave";
-            ring.transform.position = new Vector3(transform.position.x, 0.25f, transform.position.z);
-            ring.transform.localScale = new Vector3(1.5f, 0.1f, 1.5f);
-            Destroy(ring.GetComponent<Collider>());
-
-            if (cachedTrailMat != null)
-            {
-                ring.GetComponent<MeshRenderer>().sharedMaterial = cachedTrailMat;
-            }
-
-            TronEMPShockwave wave = ring.AddComponent<TronEMPShockwave>();
-            wave.maxRadius = radius;
+            // Spawn Tron EMP Bomb Power-Up explosion VFX (replaces legacy primitive cylinder EMPShockwave)
+            Color empPrimary = new Color(0.95f, 0.18f, 0.90f);
+            Color empSecondary = cycleNeonColor;
+            TronEMPBombVFX.Spawn(new Vector3(transform.position.x, 0.15f, transform.position.z), radius, empPrimary, empSecondary, false);
         }
 
         protected void CheckAuthoritativeCollisions()
