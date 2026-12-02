@@ -278,10 +278,50 @@ namespace DiepMultiplayer
                 BuildProceduralTronCycle();
             }
 
+            UpgradeShieldBubbleToTronVFX(neonColor);
+        }
+
+        private void UpgradeShieldBubbleToTronVFX(Color accentColor)
+        {
+            bool wasActive = shieldBubble != null && shieldBubble.activeSelf;
+
+            TronShieldVFX existingVfx = shieldBubble != null ? shieldBubble.GetComponent<TronShieldVFX>() : null;
+            if (existingVfx != null)
+            {
+                existingVfx.SetColors(new Color(1.0f, 0.86f, 0.12f), accentColor);
+                shieldBubble.transform.localScale = Vector3.one;
+                return;
+            }
+
             if (shieldBubble != null)
             {
-                shieldBubble.transform.localScale = new Vector3(2.2f, 1.8f, 3.4f);
+                Destroy(shieldBubble);
             }
+
+            GameObject prefab = Resources.Load<GameObject>("TronShieldVFX");
+            GameObject newShield = prefab != null
+                ? Instantiate(prefab, transform)
+                : new GameObject("ShieldBubble");
+
+            if (prefab == null)
+            {
+                newShield.transform.SetParent(transform, false);
+                newShield.AddComponent<TronShieldVFX>();
+            }
+
+            newShield.name = "ShieldBubble";
+            newShield.transform.localPosition = Vector3.zero;
+            newShield.transform.localRotation = Quaternion.identity;
+            newShield.transform.localScale = Vector3.one;
+
+            TronShieldVFX shieldVfx = newShield.GetComponent<TronShieldVFX>();
+            if (shieldVfx != null)
+            {
+                shieldVfx.SetColors(new Color(1.0f, 0.86f, 0.12f), accentColor);
+            }
+
+            newShield.SetActive(wasActive);
+            shieldBubble = newShield;
         }
 
         private void ApplyNeonMaterialToVisual(Transform root)
@@ -637,6 +677,11 @@ namespace DiepMultiplayer
                 {
                     SoundManager.Instance.PlayShieldBlock(transform.position);
                 }
+                if (shieldBubble != null)
+                {
+                    TronShieldVFX sVfx = shieldBubble.GetComponent<TronShieldVFX>();
+                    if (sVfx != null) sVfx.TriggerBlockFlash();
+                }
                 Destroy(seg.gameObject);
                 return;
             }
@@ -664,6 +709,11 @@ namespace DiepMultiplayer
                 if (SoundManager.Instance != null)
                 {
                     SoundManager.Instance.PlayShieldBlock(transform.position);
+                }
+                if (shieldBubble != null)
+                {
+                    TronShieldVFX sVfx = shieldBubble.GetComponent<TronShieldVFX>();
+                    if (sVfx != null) sVfx.TriggerBlockFlash();
                 }
                 return;
             }
@@ -712,6 +762,11 @@ namespace DiepMultiplayer
             if (currentPowerUp != PowerUpType.None)
             {
                 powerUpTimer -= Time.deltaTime;
+                if (isShieldActive && shieldBubble != null)
+                {
+                    TronShieldVFX sVfx = shieldBubble.GetComponent<TronShieldVFX>();
+                    if (sVfx != null) sVfx.SetLowTimeWarning(powerUpTimer <= 1.5f);
+                }
                 if (powerUpTimer <= 0f)
                 {
                     ResetPowerUps();
@@ -763,7 +818,12 @@ namespace DiepMultiplayer
             currentFireRate = baseFireRate;
             isShieldActive = false;
 
-            if (shieldBubble != null) shieldBubble.SetActive(false);
+            if (shieldBubble != null)
+            {
+                TronShieldVFX sVfx = shieldBubble.GetComponent<TronShieldVFX>();
+                if (sVfx != null) sVfx.SetLowTimeWarning(false);
+                shieldBubble.SetActive(false);
+            }
             SetWeaponVisual(PowerUpType.None);
         }
 

@@ -328,8 +328,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c2bdcf05e0cde741b498acd6dc72554, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DiepMultiplayer.TronVFXShowcaseController
+  shieldShowcase: {fileID: 1250894857}
+  focusShieldMode: 1
   empBombShowcase: {fileID: 1975013722}
-  focusEMPBombMode: 1
+  focusEMPBombMode: 0
   crashLanes:
   - laneName: Center Lane (Car Red)
     carVisual: {fileID: 0}
@@ -857,6 +859,80 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 358501496}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1001 &376021703
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 524278925}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 30
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 30
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 30
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071067
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+      propertyPath: m_Name
+      value: ShieldShowcaseCar
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+--- !u!4 &376021704 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: cac1e243b174f3e4bb7cfbeedb6d09b1, type: 3}
+  m_PrefabInstance: {fileID: 376021703}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &395202086
 GameObject:
   m_ObjectHideFlags: 0
@@ -1397,6 +1473,39 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 507571067}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &524278924
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 524278925}
+  m_Layer: 0
+  m_Name: ShieldShowcaseRoot
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &524278925
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 524278924}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0.95371693, z: 0, w: 0.30070582}
+  m_LocalPosition: {x: 0, y: 0, z: -5.8}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 376021704}
+  - {fileID: 1250894856}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &583483053
 GameObject:
   m_ObjectHideFlags: 0
@@ -2256,6 +2365,79 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1084826966}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1001 &1250894855
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 524278925}
+    m_Modifications:
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7638224231346470731, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+      propertyPath: m_Name
+      value: TronShieldVFX_Showcase
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+--- !u!4 &1250894856 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7022819428667912060, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+  m_PrefabInstance: {fileID: 1250894855}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1250894857 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 4502678541199925093, guid: 13086780605c3cf4aab19d90317aef74, type: 3}
+  m_PrefabInstance: {fileID: 1250894855}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e67bec412e8cfd449a8fcf8e737eae7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DiepMultiplayer.TronShieldVFX
 --- !u!1 &1306484256
 GameObject:
   m_ObjectHideFlags: 0
@@ -4123,8 +4305,12 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 3533640818843342758, guid: 252cd3d1156009f438a5cb30e96fd5f4, type: 3}
+      propertyPath: playOnStart
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3533640818843342758, guid: 252cd3d1156009f438a5cb30e96fd5f4, type: 3}
       propertyPath: loopInShowcase
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 3533640818843342758, guid: 252cd3d1156009f438a5cb30e96fd5f4, type: 3}
       propertyPath: primaryColor.b
@@ -4600,3 +4786,4 @@ SceneRoots:
   - {fileID: 287230621}
   - {fileID: 63057101}
   - {fileID: 1975013721}
+  - {fileID: 524278925}

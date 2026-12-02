@@ -31,6 +31,10 @@ namespace DiepMultiplayer
             [System.NonSerialized] public bool hasStarted;
         }
 
+        [Header("Shield Power-Up Showcase")]
+        public TronShieldVFX shieldShowcase;
+        public bool focusShieldMode = false;
+
         [Header("EMP Bomb Power-Up Showcase")]
         public TronEMPBombVFX empBombShowcase;
         public bool focusEMPBombMode = false;
@@ -74,11 +78,20 @@ namespace DiepMultiplayer
                 _hasCameraBasePos = true;
             }
 
+            if (shieldShowcase == null)
+            {
+                shieldShowcase = FindFirstObjectByType<TronShieldVFX>(FindObjectsInactive.Include);
+            }
             if (empBombShowcase == null)
             {
                 empBombShowcase = FindFirstObjectByType<TronEMPBombVFX>();
             }
-            if (empBombShowcase != null && focusEMPBombMode)
+            if (shieldShowcase != null && focusShieldMode)
+            {
+                _activePresetIndex = 4; // Default Shield Power-Up Siren Gold
+                if (empBombShowcase != null) empBombShowcase.loopInShowcase = false;
+            }
+            else if (empBombShowcase != null && focusEMPBombMode)
             {
                 _activePresetIndex = 2; // Default EMP Power-Up Neon Magenta
                 empBombShowcase.loopInShowcase = autoLoop;
@@ -140,7 +153,14 @@ namespace DiepMultiplayer
             if (kb.spaceKey.wasPressedThisFrame)
             {
                 Color c = Presets[_activePresetIndex].color;
-                if (focusEMPBombMode || empBombShowcase != null)
+                if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.TriggerBlockFlash();
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayShieldBlock(shieldShowcase.transform.position);
+                    AddCameraShake(0.18f);
+                }
+                else if (focusEMPBombMode || empBombShowcase != null)
                 {
                     TriggerEMPBombAt(empBombShowcase != null ? empBombShowcase.transform.position : new Vector3(0f, 0.15f, -2.5f), c, true);
                     AddCameraShake(0.50f);
@@ -150,6 +170,19 @@ namespace DiepMultiplayer
                     CrashCenterOrSpawn(c, 1.35f, true);
                     AddCameraShake(0.45f);
                 }
+            }
+
+            if (kb.tKey.wasPressedThisFrame && shieldShowcase != null)
+            {
+                bool nextState = !shieldShowcase.gameObject.activeSelf;
+                shieldShowcase.gameObject.SetActive(nextState);
+                if (nextState && SoundManager.Instance != null)
+                    SoundManager.Instance.PlayPowerUp(PowerUpType.Shield, shieldShowcase.transform.position, true);
+            }
+
+            if (kb.wKey.wasPressedThisFrame && shieldShowcase != null)
+            {
+                shieldShowcase.SetLowTimeWarning(!shieldShowcase.lowTimeWarning);
             }
 
             if (kb.eKey.wasPressedThisFrame)
@@ -162,7 +195,7 @@ namespace DiepMultiplayer
             if (kb.lKey.wasPressedThisFrame)
             {
                 autoLoop = !autoLoop;
-                if (empBombShowcase != null)
+                if (empBombShowcase != null && !focusShieldMode)
                 {
                     empBombShowcase.loopInShowcase = autoLoop;
                 }
@@ -180,7 +213,13 @@ namespace DiepMultiplayer
             {
                 _activePresetIndex = selectedPreset;
                 Color c = Presets[_activePresetIndex].color;
-                if (focusEMPBombMode || empBombShowcase != null)
+                if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.SetColors(c, GetComplementaryNeon(c));
+                    shieldShowcase.ReplayDeployAnimation();
+                }
+                else if (focusEMPBombMode || empBombShowcase != null)
                 {
                     TriggerEMPBombAt(empBombShowcase != null ? empBombShowcase.transform.position : new Vector3(0f, 0.15f, -2.5f), c, true);
                     AddCameraShake(0.38f);
@@ -212,7 +251,16 @@ namespace DiepMultiplayer
                     return;
                 }
 
-                // Otherwise spawn EMP Bomb or crash-shatter explosion at cursor ground point
+                // Otherwise trigger Shield block flash, EMP Bomb, or crash-shatter at cursor
+                if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.TriggerBlockFlash();
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayShieldBlock(shieldShowcase.transform.position);
+                    AddCameraShake(0.18f);
+                    return;
+                }
+
                 Plane groundPlane = new Plane(Vector3.up, Vector3.zero);
                 if (groundPlane.Raycast(ray, out float enter) && enter > 0f && enter < 120f)
                 {
@@ -400,9 +448,12 @@ namespace DiepMultiplayer
             EnsureGUIStyles();
 
             NeonPreset active = Presets[_activePresetIndex];
-            GUILayout.BeginArea(new Rect(18f, 18f, 370f, 200f), _boxStyle);
-            bool empMode = focusEMPBombMode || empBombShowcase != null;
-            GUILayout.Label(empMode ? "TRON EMP BOMB POWER-UP VFX" : "TRON CAR CRASH & SHATTER VFX", _titleStyle);
+            bool shieldMode = focusShieldMode && shieldShowcase != null;
+            bool empMode = !shieldMode && (focusEMPBombMode || empBombShowcase != null);
+
+            GUILayout.BeginArea(new Rect(18f, 18f, 385f, shieldMode ? 225f : 200f), _boxStyle);
+            string title = shieldMode ? "TRON HEX ENERGY SHIELD VFX" : (empMode ? "TRON EMP BOMB POWER-UP VFX" : "TRON CAR CRASH & SHATTER VFX");
+            GUILayout.Label(title, _titleStyle);
             GUILayout.Space(4f);
 
             Color prev = GUI.color;
@@ -410,10 +461,20 @@ namespace DiepMultiplayer
             GUILayout.Label($"Active Neon : {active.label}", _labelStyle);
             GUI.color = prev;
 
-            GUILayout.Label($"Auto-Loop   : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
-            GUILayout.Space(6f);
-            if (empMode)
+            if (shieldMode)
             {
+                GUILayout.Label($"Shield State: {(shieldShowcase.gameObject.activeSelf ? "ACTIVE" : "OFF")}  |  Warning: {(shieldShowcase.lowTimeWarning ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE / CLICK] Test Shield Block Impact Flash", _labelStyle);
+                GUILayout.Label("[T]             Toggle Shield Deploy On / Off", _labelStyle);
+                GUILayout.Label("[W]             Toggle Low-Timer Warning Pulse", _labelStyle);
+                GUILayout.Label("[1 - 6]         Switch Shield Neon Color", _labelStyle);
+                GUILayout.Label("[E]             Trigger EMP Bomb Blast", _labelStyle);
+            }
+            else if (empMode)
+            {
+                GUILayout.Label($"Auto-Loop   : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
                 GUILayout.Label("[SPACE / E]  Detonate EMP Bomb Blast", _labelStyle);
                 GUILayout.Label("[LEFT CLICK] Spawn EMP Bomb at Cursor", _labelStyle);
                 GUILayout.Label("[1 - 6]      Switch EMP Color & Detonate", _labelStyle);
@@ -421,6 +482,8 @@ namespace DiepMultiplayer
             }
             else
             {
+                GUILayout.Label($"Auto-Loop   : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
                 GUILayout.Label("[SPACE]      Crash & Shatter Center Car", _labelStyle);
                 GUILayout.Label("[LEFT CLICK] Smash Car / Spawn at Cursor", _labelStyle);
                 GUILayout.Label("[1 - 6]      Switch Neon Color & Crash Test", _labelStyle);
