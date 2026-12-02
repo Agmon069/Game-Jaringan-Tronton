@@ -5,57 +5,6 @@ using System.Collections.Generic;
 
 namespace DiepMultiplayer
 {
-    public class TronTrailSegment : MonoBehaviour
-    {
-        public TankBase ownerTank;
-        public string ownerName = "";
-        public int ownerActorNumber = -1;
-        public bool ownerIsBot = false;
-        public float spawnTime;
-        public float lifetime = 4.5f;
-        public float initialHeight = 1.15f;
-        public Vector3 initialScale;
-
-        public void Initialize(TankBase owner, float duration, float height)
-        {
-            ownerTank = owner;
-            ownerName = owner != null ? owner.tankName : "LightCycle";
-            ownerActorNumber = owner != null ? owner.actorNumber : -1;
-            ownerIsBot = owner != null && owner.isBot;
-            spawnTime = Time.time;
-            lifetime = duration;
-            initialHeight = height;
-            initialScale = transform.localScale;
-        }
-
-        private void Update()
-        {
-            float elapsed = Time.time - spawnTime;
-            if (elapsed >= lifetime)
-            {
-                Destroy(gameObject);
-                return;
-            }
-
-            // Smooth digital shrink in the last 0.35s before disappearing
-            float remaining = lifetime - elapsed;
-            if (remaining < 0.35f)
-            {
-                float ratio = Mathf.Clamp01(remaining / 0.35f);
-                transform.localScale = new Vector3(initialScale.x * ratio, initialScale.y * ratio, initialScale.z);
-            }
-        }
-
-        private void OnTriggerEnter(Collider other)
-        {
-            TankBase hitTank = other.GetComponentInParent<TankBase>();
-            if (hitTank != null)
-            {
-                hitTank.OnHitTrailSegment(this);
-            }
-        }
-    }
-
     public class TronEMPShockwave : MonoBehaviour
     {
         public float duration = 0.45f;
@@ -135,6 +84,7 @@ namespace DiepMultiplayer
 
         [Header("VFX & Bomb Tag")]
         public GameObject explosionVfxPrefab;
+        public GameObject trailSegmentPrefab;
         public GameObject overheadBombVisual;
         public bool hasBomb = false;
         private Vector3 baseOverheadBombScale = Vector3.one;
@@ -145,6 +95,8 @@ namespace DiepMultiplayer
         protected List<TronTrailSegment> activeTrailSegments = new List<TronTrailSegment>();
         protected Material cachedTrailMat;
         protected Material cachedDarkMat;
+        protected TronTrailVFX.MaterialSet cachedTrailVfxMats;
+        protected TronTrailVFX.MaterialSet cachedBoostedTrailVfxMats;
         protected GameObject tronVisualRoot;
 
         private static readonly Color[] EnemyNeonPalette = new Color[]
@@ -226,6 +178,8 @@ namespace DiepMultiplayer
         protected virtual void OnDestroy()
         {
             ClearAllTrails();
+            cachedTrailVfxMats?.DestroyAll();
+            cachedBoostedTrailVfxMats?.DestroyAll();
         }
 
         public Color GetAssignedNeonColor(bool isLocalPlayer, int id)
@@ -262,6 +216,12 @@ namespace DiepMultiplayer
 
             cachedDarkMat = new Material(shader);
             cachedDarkMat.color = new Color(0.07f, 0.08f, 0.12f);
+
+            // Build shared Tron Light-Ribbon trail VFX materials for this vehicle
+            cachedTrailVfxMats?.DestroyAll();
+            cachedBoostedTrailVfxMats?.DestroyAll();
+            cachedTrailVfxMats = TronTrailVFX.CreateMaterialSet(neonColor, false);
+            cachedBoostedTrailVfxMats = TronTrailVFX.CreateMaterialSet(neonColor, true);
 
             Transform existingVisual = transform.Find("TronCycleVisual");
             if (existingVisual != null)
@@ -521,30 +481,51 @@ namespace DiepMultiplayer
 
             bool isTrailBoosted = (currentPowerUp == PowerUpType.TrailBoost);
             float width = isTrailBoosted ? boostedTrailWidth : baseTrailWidth;
+            float height = isTrailBoosted ? trailHeight * 1.15f : trailHeight;
             float duration = isTrailBoosted ? boostedTrailLifetime : baseTrailLifetime;
 
-            GameObject segObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Vector3 mid = (startPos + endPos) * 0.5f;
+            mid.y = height * 0.5f;
+            Quaternion rot = Quaternion.LookRotation(diff.normalized);
+            Vector3 scale = new Vector3(width, height, length + 0.04f);
+
+            if (cachedTrailVfxMats == null)
+            {
+                cachedTrailVfxMats = TronTrailVFX.CreateMaterialSet(cycleNeonColor, false);
+                cachedBoostedTrailVfxMats = TronTrailVFX.CreateMaterialSet(cycleNeonColor, true);
+            }
+
+            TronTrailVFX.MaterialSet activeMats = isTrailBoosted ? cachedBoostedTrailVfxMats : cachedTrailVfxMats;
+            GameObject prefab = trailSegmentPrefab != null
+                ? trailSegmentPrefab
+                : (GameManager.Instance != null ? GameManager.Instance.trailSegmentPrefab : null);
+
+            GameObject segObj;
+            if (prefab != null)
+            {
+                segObj = Instantiate(prefab, mid, rot);
+                segObj.transform.localScale = scale;
+                TronTrailVFX vfx = segObj.GetComponent<TronTrailVFX>();
+                if (vfx != null)
+                {
+                    vfx.ApplySharedMaterials(activeMats, cycleNeonColor, isTrailBoosted);
+                }
+            }
+            else
+            {
+                segObj = TronTrailVFX.CreateRuntimeSegment(mid, rot, scale, activeMats, cycleNeonColor, isTrailBoosted);
+            }
+
             segObj.name = "TronTrail_" + tankName;
 
-            Vector3 mid = (startPos + endPos) * 0.5f;
-            mid.y = trailHeight * 0.5f;
-            segObj.transform.position = mid;
-            segObj.transform.rotation = Quaternion.LookRotation(diff.normalized);
-            segObj.transform.localScale = new Vector3(width, trailHeight, length + width * 0.45f);
-
-            if (cachedTrailMat != null)
-            {
-                segObj.GetComponent<MeshRenderer>().sharedMaterial = cachedTrailMat;
-            }
-
             BoxCollider col = segObj.GetComponent<BoxCollider>();
-            if (col != null)
-            {
-                col.isTrigger = true;
-            }
+            if (col == null) col = segObj.AddComponent<BoxCollider>();
+            col.isTrigger = true;
 
-            TronTrailSegment seg = segObj.AddComponent<TronTrailSegment>();
-            seg.Initialize(this, duration, trailHeight);
+            TronTrailSegment seg = segObj.GetComponent<TronTrailSegment>();
+            if (seg == null) seg = segObj.AddComponent<TronTrailSegment>();
+            seg.trailVfx = segObj.GetComponent<TronTrailVFX>();
+            seg.Initialize(this, duration, height);
             activeTrailSegments.Add(seg);
         }
 

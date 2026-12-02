@@ -31,6 +31,10 @@ namespace DiepMultiplayer
             [System.NonSerialized] public bool hasStarted;
         }
 
+        [Header("Tron Trail Showcase")]
+        public TronTrailShowcaseRunner trailShowcase;
+        public bool focusTrailMode = false;
+
         [Header("Shield Power-Up Showcase")]
         public TronShieldVFX shieldShowcase;
         public bool focusShieldMode = false;
@@ -78,6 +82,10 @@ namespace DiepMultiplayer
                 _hasCameraBasePos = true;
             }
 
+            if (trailShowcase == null)
+            {
+                trailShowcase = FindFirstObjectByType<TronTrailShowcaseRunner>(FindObjectsInactive.Include);
+            }
             if (shieldShowcase == null)
             {
                 shieldShowcase = FindFirstObjectByType<TronShieldVFX>(FindObjectsInactive.Include);
@@ -86,7 +94,12 @@ namespace DiepMultiplayer
             {
                 empBombShowcase = FindFirstObjectByType<TronEMPBombVFX>();
             }
-            if (shieldShowcase != null && focusShieldMode)
+            if (trailShowcase != null && focusTrailMode)
+            {
+                _activePresetIndex = 0; // Default Hero Trail: Tron Cyan
+                if (empBombShowcase != null) empBombShowcase.loopInShowcase = false;
+            }
+            else if (shieldShowcase != null && focusShieldMode)
             {
                 _activePresetIndex = 4; // Default Shield Power-Up Siren Gold
                 if (empBombShowcase != null) empBombShowcase.loopInShowcase = false;
@@ -141,7 +154,10 @@ namespace DiepMultiplayer
         {
             HandleKeyboardInput();
             HandleMouseInput();
-            UpdateCrashTestLanes();
+            if (!focusTrailMode && !focusShieldMode && !focusEMPBombMode)
+            {
+                UpdateCrashTestLanes();
+            }
             UpdateCameraShake();
         }
 
@@ -153,7 +169,12 @@ namespace DiepMultiplayer
             if (kb.spaceKey.wasPressedThisFrame)
             {
                 Color c = Presets[_activePresetIndex].color;
-                if (focusShieldMode && shieldShowcase != null)
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetTrailBoost(!trailShowcase.trailBoostActive);
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayPowerUp(PowerUpType.TrailBoost, Vector3.zero, true);
+                }
+                else if (focusShieldMode && shieldShowcase != null)
                 {
                     if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
                     shieldShowcase.TriggerBlockFlash();
@@ -170,6 +191,11 @@ namespace DiepMultiplayer
                     CrashCenterOrSpawn(c, 1.35f, true);
                     AddCameraShake(0.45f);
                 }
+            }
+
+            if (kb.cKey.wasPressedThisFrame && trailShowcase != null)
+            {
+                trailShowcase.ClearAllDemoTrails();
             }
 
             if (kb.tKey.wasPressedThisFrame && shieldShowcase != null)
@@ -195,7 +221,11 @@ namespace DiepMultiplayer
             if (kb.lKey.wasPressedThisFrame)
             {
                 autoLoop = !autoLoop;
-                if (empBombShowcase != null && !focusShieldMode)
+                if (trailShowcase != null && focusTrailMode)
+                {
+                    trailShowcase.isRunning = autoLoop;
+                }
+                if (empBombShowcase != null && !focusShieldMode && !focusTrailMode)
                 {
                     empBombShowcase.loopInShowcase = autoLoop;
                 }
@@ -213,7 +243,11 @@ namespace DiepMultiplayer
             {
                 _activePresetIndex = selectedPreset;
                 Color c = Presets[_activePresetIndex].color;
-                if (focusShieldMode && shieldShowcase != null)
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetHeroColor(c);
+                }
+                else if (focusShieldMode && shieldShowcase != null)
                 {
                     if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
                     shieldShowcase.SetColors(c, GetComplementaryNeon(c));
@@ -251,7 +285,13 @@ namespace DiepMultiplayer
                     return;
                 }
 
-                // Otherwise trigger Shield block flash, EMP Bomb, or crash-shatter at cursor
+                // Otherwise trigger Trail Boost, Shield block flash, EMP Bomb, or crash-shatter at cursor
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetTrailBoost(!trailShowcase.trailBoostActive);
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayPowerUp(PowerUpType.TrailBoost, Vector3.zero, true);
+                    return;
+                }
                 if (focusShieldMode && shieldShowcase != null)
                 {
                     if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
@@ -448,11 +488,14 @@ namespace DiepMultiplayer
             EnsureGUIStyles();
 
             NeonPreset active = Presets[_activePresetIndex];
-            bool shieldMode = focusShieldMode && shieldShowcase != null;
-            bool empMode = !shieldMode && (focusEMPBombMode || empBombShowcase != null);
+            bool trailMode = focusTrailMode && trailShowcase != null;
+            bool shieldMode = !trailMode && focusShieldMode && shieldShowcase != null;
+            bool empMode = !trailMode && !shieldMode && (focusEMPBombMode || empBombShowcase != null);
 
-            GUILayout.BeginArea(new Rect(18f, 18f, 385f, shieldMode ? 225f : 200f), _boxStyle);
-            string title = shieldMode ? "TRON HEX ENERGY SHIELD VFX" : (empMode ? "TRON EMP BOMB POWER-UP VFX" : "TRON CAR CRASH & SHATTER VFX");
+            GUILayout.BeginArea(new Rect(18f, 18f, 400f, (trailMode || shieldMode) ? 230f : 200f), _boxStyle);
+            string title = trailMode
+                ? "TRON LIGHT-RIBBON TRAIL VFX"
+                : (shieldMode ? "TRON HEX ENERGY SHIELD VFX" : (empMode ? "TRON EMP BOMB POWER-UP VFX" : "TRON CAR CRASH & SHATTER VFX"));
             GUILayout.Label(title, _titleStyle);
             GUILayout.Space(4f);
 
@@ -461,7 +504,17 @@ namespace DiepMultiplayer
             GUILayout.Label($"Active Neon : {active.label}", _labelStyle);
             GUI.color = prev;
 
-            if (shieldMode)
+            if (trailMode)
+            {
+                GUILayout.Label($"Trail Boost : {(trailShowcase.trailBoostActive ? "BOOSTED (WIDE)" : "NORMAL")}  |  Drive: {(trailShowcase.isRunning ? "ON" : "PAUSED")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE / CLICK] Toggle Trail Boost Power-Up", _labelStyle);
+                GUILayout.Label("[1 - 6]         Switch Hero Light-Ribbon Color", _labelStyle);
+                GUILayout.Label("[C]             Clear Active Trail Walls", _labelStyle);
+                GUILayout.Label("[L]             Pause / Resume Light Cycles", _labelStyle);
+                GUILayout.Label("[E]             Trigger EMP Bomb Blast", _labelStyle);
+            }
+            else if (shieldMode)
             {
                 GUILayout.Label($"Shield State: {(shieldShowcase.gameObject.activeSelf ? "ACTIVE" : "OFF")}  |  Warning: {(shieldShowcase.lowTimeWarning ? "ON" : "OFF")}", _labelStyle);
                 GUILayout.Space(6f);

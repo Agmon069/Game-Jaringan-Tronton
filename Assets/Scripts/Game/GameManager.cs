@@ -23,6 +23,7 @@ namespace DiepMultiplayer
 
         [Header("VFX & Skybox")]
         public GameObject explosionVfxPrefab;
+        public GameObject trailSegmentPrefab;
         public Material tronSkyboxMaterial;
 
         [Header("HUD References")]
