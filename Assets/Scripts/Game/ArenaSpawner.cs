@@ -19,9 +19,10 @@ namespace DiepMultiplayer
         public GameObject powerUpPrefab;
         public Material tronSkyboxMaterial;
 
-        [Header("Spawn Counts")]
+        [Header("Spawn Counts & Visuals")]
         public int initialAmmoOrbCount = 0;
         public int initialPowerUpCount = 22;
+        public float gridTiling = 48f;
 
         private List<PowerUpItem> activePowerUps = new List<PowerUpItem>();
 
@@ -59,11 +60,11 @@ namespace DiepMultiplayer
                     Material floorMat = new Material(floorRenderer.sharedMaterial != null ? floorRenderer.sharedMaterial : new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")));
                     floorMat.color = Color.white;
                     floorMat.mainTexture = gridTex;
-                    floorMat.mainTextureScale = new Vector2(48f, 48f);
+                    floorMat.mainTextureScale = new Vector2(gridTiling, gridTiling);
                     if (floorMat.HasProperty("_BaseMap"))
                     {
                         floorMat.SetTexture("_BaseMap", gridTex);
-                        floorMat.SetTextureScale("_BaseMap", new Vector2(48f, 48f));
+                        floorMat.SetTextureScale("_BaseMap", new Vector2(gridTiling, gridTiling));
                     }
                     floorRenderer.material = floorMat;
                 }

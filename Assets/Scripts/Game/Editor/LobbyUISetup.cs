@@ -19,6 +19,7 @@ namespace DiepMultiplayer.Editor
 
         // Existing project assets
         private const string BgSpritePath = "Assets/UI/bg.png";
+        private const string LogoSpritePath = "Assets/UI/logoNeon RIde.png";
         private const string PanelFramePath = "Assets/UI/UI-cyber- gede(ga make glowing.png";
         private const string PillFramePath = "Assets/UI/UI-cyber-panjang.png";
         private const string BoxFramePath = "Assets/UI/UI-cyber-kotak.png";
@@ -32,6 +33,7 @@ namespace DiepMultiplayer.Editor
         private const string HighwayFontPath = "Assets/TextMesh Pro/Examples & Extras/Resources/Fonts & Materials/Electronic Highway Sign SDF.asset";
 
         private static Sprite _bgSprite;
+        private static Sprite _logoSprite;
         private static Sprite _panelFrameSprite;
         private static Sprite _pillFrameSprite;
         private static Sprite _boxFrameSprite;
@@ -113,6 +115,7 @@ namespace DiepMultiplayer.Editor
         private static void LoadAssets()
         {
             _bgSprite = AssetDatabase.LoadAssetAtPath<Sprite>(BgSpritePath);
+            _logoSprite = AssetDatabase.LoadAssetAtPath<Sprite>(LogoSpritePath);
             _panelFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PanelFramePath);
             _pillFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PillFramePath);
             _boxFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(BoxFramePath);
@@ -408,8 +411,9 @@ namespace DiepMultiplayer.Editor
             // 6. Quick Matchmaking Overlay (RoomAcakPanel)
             BuildJoinRandomOverlay(canvasObj.transform, manajer);
 
-            // 7. Tutorial Modal
+            // 7. Tutorial & Copyright Warning Modals
             BuildTutorialModal(canvasObj.transform, controller);
+            BuildCopyrightWarningModal(canvasObj.transform, controller);
 
             // 8. Shared Footer Info & Keyboard Hint Bar
             BuildSharedFooter(canvasObj.transform, controller, manajer);
@@ -441,7 +445,7 @@ namespace DiepMultiplayer.Editor
             StretchFull(subHeader);
             controller.subHeaderBarObject = subHeader;
 
-            BuildNeonRideLogo(subHeader.transform, "CompactLogo", new Vector2(168f, -54f), 0.56f);
+            BuildNeonRideLogo(subHeader.transform, "CompactLogo", new Vector2(56f, -6f), new Vector2(215f, 94f));
 
             GameObject dividerLine = CreateUIObject("HeaderLine", subHeader.transform);
             RectTransform dlrt = dividerLine.GetComponent<RectTransform>();
@@ -527,8 +531,8 @@ namespace DiepMultiplayer.Editor
             StretchFull(menuPanel);
             manajer.PanelLogin = menuPanel;
 
-            // Hero "NEON RIDE" Logo (Top-Left, bold racing title)
-            GameObject heroLogo = BuildNeonRideLogo(menuPanel.transform, "MainMenuHeroLogo", new Vector2(340f, -158f), 1.0f);
+            // Hero "NEON RIDER" Logo (Top-Left using Assets/UI/logoNeon RIde.png)
+            GameObject heroLogo = BuildNeonRideLogo(menuPanel.transform, "MainMenuHeroLogo", new Vector2(128f, -58f), new Vector2(480f, 224f));
             controller.menuHeroLogoObject = heroLogo;
 
             // Compact Pilot Callsign Input Row right above buttons
@@ -692,10 +696,11 @@ namespace DiepMultiplayer.Editor
             RectTransform blrt = backLbl.GetComponent<RectTransform>();
             blrt.anchorMin = Vector2.zero;
             blrt.anchorMax = Vector2.one;
-            blrt.offsetMin = new Vector2(32f, 0f);
+            blrt.offsetMin = new Vector2(36f, 0f);
+            blrt.offsetMax = new Vector2(-10f, 0f);
             CreateTMP(backLbl, "Back", 22f, TextAlignmentOptions.Center, Color.white, _bodyFont);
 
-            // "Room" Banner Title + //// bars
+            // "Room" Banner Title
             GameObject bannerObj = CreateUIObject("RoomTitleBanner", roomPanel.transform);
             RectTransform bnrt = bannerObj.GetComponent<RectTransform>();
             bnrt.anchorMin = new Vector2(0f, 1f);
@@ -711,18 +716,11 @@ namespace DiepMultiplayer.Editor
             rtrt.anchorMin = Vector2.zero;
             rtrt.anchorMax = Vector2.one;
             rtrt.offsetMin = new Vector2(26f, 0f);
+            rtrt.offsetMax = new Vector2(-16f, 0f);
             TMP_Text rTitle = CreateTMP(roomTitleObj, "Room", 38f, TextAlignmentOptions.Left, Color.white, _displayFont);
             rTitle.fontStyle = FontStyles.Bold | FontStyles.Italic;
 
-            // Tabs Row (Create Room | Join Random | Room List)
             controller.roomTabs.Clear();
-            GameObject tabsRow = CreateUIObject("RoomTabsRow", roomPanel.transform);
-            RectTransform trt = tabsRow.GetComponent<RectTransform>();
-            trt.anchorMin = new Vector2(0f, 1f);
-            trt.anchorMax = new Vector2(0f, 1f);
-            trt.pivot = new Vector2(0f, 1f);
-            trt.anchoredPosition = new Vector2(138f, -196f);
-            trt.sizeDelta = new Vector2(960f, 54f);
 
             // --- LEFT CARD: Create Room ---
             GameObject createCard = CreateUIObject("CreateRoomCard", roomPanel.transform);
@@ -730,10 +728,10 @@ namespace DiepMultiplayer.Editor
             ccrt.anchorMin = new Vector2(0f, 0.5f);
             ccrt.anchorMax = new Vector2(0f, 0.5f);
             ccrt.pivot = new Vector2(0f, 0.5f);
-            ccrt.anchoredPosition = new Vector2(64f, -22f);
-            ccrt.sizeDelta = new Vector2(610f, 545f);
+            ccrt.anchoredPosition = new Vector2(64f, 12f);
+            ccrt.sizeDelta = new Vector2(610f, 620f);
             ApplySlicedSprite(createCard, _panelFrameSprite, Color.white, 4.2f);
-            CanvasGroup createGroup = createCard.AddComponent<CanvasGroup>();
+            createCard.AddComponent<CanvasGroup>();
 
             // Create Room Header
             CreateSquareHeaderIcon(createCard.transform, new Vector2(58f, -54f), _boxFrameSprite, "+");
@@ -747,32 +745,48 @@ namespace DiepMultiplayer.Editor
 
             // Row 1: Room Name Input
             GameObject rnLbl = CreateUIObject("LabelRoomName", createCard.transform);
-            SetTopLeftRect(rnLbl, new Vector2(40f, -124f), new Vector2(180f, 44f));
+            SetTopLeftRect(rnLbl, new Vector2(40f, -116f), new Vector2(180f, 42f));
             CreateTMP(rnLbl, "Room Name", 20f, TextAlignmentOptions.Left, Color.white, _bodyFont);
 
             GameObject rnBg = CreateUIObject("InputRoomNameBg", createCard.transform);
-            SetTopLeftRect(rnBg, new Vector2(228f, -122f), new Vector2(342f, 48f));
+            SetTopLeftRect(rnBg, new Vector2(228f, -114f), new Vector2(342f, 46f));
             ApplySlicedSprite(rnBg, _pillFrameSprite, Color.white, 6f);
-            manajer.InputNamaRoom = CreateStyledInputField(rnBg.transform, "InputNamaRoom", Vector2.zero, new Vector2(310f, 38f), "Masukkan nama room...");
+            manajer.InputNamaRoom = CreateStyledInputField(rnBg.transform, "InputNamaRoom", Vector2.zero, new Vector2(310f, 36f), "Masukkan nama room...");
 
             // Row 2: Max Players Stepper (< 2 >)
-            CreateRoomStepperRow(createCard.transform, "MaxPlayersRow", -190f, "Max Players", "2",
+            controller.maxPlayersRow = CreateRoomStepperRow(createCard.transform, "MaxPlayersRow", -170f, "Max Players", "2",
                 out controller.maxPlayerPrevBtn, out controller.maxPlayerValueText, out controller.maxPlayerNextBtn);
 
-            // Row 3: Map Stepper (< Random >)
-            CreateRoomStepperRow(createCard.transform, "MapRow", -258f, "Map", "Random",
+            // Row 3: Mode Stepper (< Tron >)
+            CreateRoomStepperRow(createCard.transform, "ModeRow", -226f, "Mode", "Tron",
+                out controller.modePrevBtn, out controller.modeValueText, out controller.modeNextBtn);
+
+            // Row 4 (Tron / Bomb Tag): Map Stepper (< Random >)
+            controller.mapRow = CreateRoomStepperRow(createCard.transform, "MapRow", -282f, "Map", "Random",
                 out controller.mapPrevBtn, out controller.mapValueText, out controller.mapNextBtn);
 
-            // Row 4: Mode Stepper (< Tron >)
-            CreateRoomStepperRow(createCard.transform, "ModeRow", -326f, "Mode", "Tron",
-                out controller.modePrevBtn, out controller.modeValueText, out controller.modeNextBtn);
+            // Row 4b & 5b (Dancing Line): Song Copyright Filter & Song Selection
+            controller.songFilterRow = CreateRoomStepperRow(createCard.transform, "SongFilterRow", -282f, "Filter Lagu", "Semua Lagu",
+                out controller.songFilterPrevBtn, out controller.songFilterValueText, out controller.songFilterNextBtn);
+            controller.songFilterRow.SetActive(false);
+
+            controller.songSelectRow = CreateRoomStepperRow(createCard.transform, "SongSelectRow", -338f, "Pilih Lagu", "Mr. Brightside [©]",
+                out controller.songPrevBtn, out controller.songValueText, out controller.songNextBtn);
+            controller.songSelectRow.SetActive(false);
+
+            GameObject dlInfoObj = CreateUIObject("DancingLineInfoText", createCard.transform);
+            SetTopLeftRect(dlInfoObj, new Vector2(40f, -396f), new Vector2(530f, 42f));
+            TMP_Text dlInfoTxt = CreateTMP(dlInfoObj, "Split Screen 2P  •  Lagu Copyright  •  148 BPM", 15f, TextAlignmentOptions.Center, new Color(0.75f, 0.88f, 1f), _bodyFont);
+            dlInfoTxt.textWrappingMode = TextWrappingModes.Normal;
+            controller.dancingLineInfoText = dlInfoTxt;
+            dlInfoObj.SetActive(false);
 
             // Hidden functional Dropdowns kept cleanly inside CreateRoomCard for ManajerJaringan serialization
             GameObject hiddenDds = CreateUIObject("SyncedDropdowns", createCard.transform);
             hiddenDds.SetActive(false);
             manajer.DropdownMaxPlayer = CreateUtilityDropdown(hiddenDds.transform, "DropdownMaxPlayer", new List<string> { "2", "3", "4", "5", "6" });
             manajer.DropdownMap = CreateUtilityDropdown(hiddenDds.transform, "DropdownMap", new List<string> { "Random", "Grid Arena", "Neon City" });
-            manajer.DropdownGameMode = CreateUtilityDropdown(hiddenDds.transform, "DropdownGameMode", new List<string> { "Tron", "Bomb Tag" });
+            manajer.DropdownGameMode = CreateUtilityDropdown(hiddenDds.transform, "DropdownGameMode", new List<string> { "Tron", "Bomb Tag", "Dancing Line" });
 
             // Bottom Primary CTA Button ("Create Room")
             GameObject createCtaObj = CreateUIObject("CreateRoomCTAButton", createCard.transform);
@@ -810,10 +824,10 @@ namespace DiepMultiplayer.Editor
             lcrt.anchorMin = new Vector2(1f, 0.5f);
             lcrt.anchorMax = new Vector2(1f, 0.5f);
             lcrt.pivot = new Vector2(1f, 0.5f);
-            lcrt.anchoredPosition = new Vector2(-64f, -22f);
-            lcrt.sizeDelta = new Vector2(1150f, 545f);
+            lcrt.anchoredPosition = new Vector2(-64f, 12f);
+            lcrt.sizeDelta = new Vector2(1150f, 620f);
             ApplySlicedSprite(listCard, _panelFrameSprite, Color.white, 4.2f);
-            CanvasGroup listGroup = listCard.AddComponent<CanvasGroup>();
+            listCard.AddComponent<CanvasGroup>();
 
             CreateSquareHeaderIcon(listCard.transform, new Vector2(58f, -54f), _boxFrameSprite, "=");
             GameObject drTitle = CreateUIObject("DaftarTitle", listCard.transform);
@@ -847,7 +861,8 @@ namespace DiepMultiplayer.Editor
             RectTransform rflrt = rfLbl.GetComponent<RectTransform>();
             rflrt.anchorMin = Vector2.zero;
             rflrt.anchorMax = Vector2.one;
-            rflrt.offsetMin = new Vector2(28f, 0f);
+            rflrt.offsetMin = new Vector2(34f, 0f);
+            rflrt.offsetMax = new Vector2(-8f, 0f);
             CreateTMP(rfLbl, "Refresh", 19f, TextAlignmentOptions.Center, Color.white, _bodyFont);
 
             // Table Header Row (Room Name | Players | Map | Mode | Ping)
@@ -934,7 +949,7 @@ namespace DiepMultiplayer.Editor
             jsrt.anchoredPosition = new Vector2(0f, 84f);
             jsrt.sizeDelta = new Vector2(1792f, 102f);
             ApplySlicedSprite(joinStrip, _pillFrameSprite, Color.white, 5f);
-            CanvasGroup joinGroup = joinStrip.AddComponent<CanvasGroup>();
+            joinStrip.AddComponent<CanvasGroup>();
 
             CreateSquareHeaderIcon(joinStrip.transform, new Vector2(68f, -51f), _boxFrameSprite, "?");
             GameObject jrTitle = CreateUIObject("JoinRandomTitle", joinStrip.transform);
@@ -988,11 +1003,6 @@ namespace DiepMultiplayer.Editor
             Button joinBtn = joinBtnObj.AddComponent<Button>();
             UnityEventTools.AddPersistentListener(joinBtn.onClick, manajer.OnJoinRandomRoomButtonClicked);
             controller.joinRandomJoinButton = joinBtn;
-
-            // Wire the 3 Room Tabs at top to the 3 sections cleanly
-            controller.roomTabs.Add(CreateRoomTabButton(tabsRow.transform, "TabCreateRoom", new Vector2(0f, 0f), "+  Create Room", createGroup, true));
-            controller.roomTabs.Add(CreateRoomTabButton(tabsRow.transform, "TabJoinRandom", new Vector2(270f, 0f), ">  Join Random", joinGroup, false));
-            controller.roomTabs.Add(CreateRoomTabButton(tabsRow.transform, "TabRoomList", new Vector2(540f, 0f), "=  Room List", listGroup, false));
         }
 
         private static void BuildWaitingRoomPanel(Transform parent, ManajerJaringan manajer)
@@ -1115,16 +1125,74 @@ namespace DiepMultiplayer.Editor
             // Three Guide Cards
             BuildTutorialInfoBox(modal.transform, "CardControls", new Vector2(-310f, 0f),
                 "KONTROL MOBIL",
-                "• [W A S D] / Panah : Belok kendaraan\n• Hindari dinding arena & trail musuh\n• Trail milik sendiri aman dilewati!");
+                "• Tron / Bomb Tag: [W A S D] / Panah\n• Dancing Line: [Spasi]/[Klik] atau [A/D] untuk belok. Menabrak/jatuh hanya mengurangi skor!");
             BuildTutorialInfoBox(modal.transform, "CardModes", new Vector2(0f, 0f),
                 "MODE PERMAINAN",
-                "• TRON: Potong jalur lawan dengan Light Trail!\n• BOMB TAG: Tanpa trail. Tabrak lawan untuk melempar bom sebelum waktu habis!");
+                "• TRON: Jebak lawan dengan Light Trail!\n• BOMB TAG: Lempar bom ke lawan!\n• DANCING LINE: Mode Solo (1P) atau 2P Split Screen mengikuti irama musik!");
             BuildTutorialInfoBox(modal.transform, "CardPowerUps", new Vector2(310f, 0f),
                 "ITEM POWER-UP 3D",
                 "• Shield : Pelindung anti-tabrakan\n• Speed Up : Akselerasi turbo\n• Length Up : Perpanjang trail (Tron)");
 
             GameObject okBtnObj = CreateActionPillButton(modal.transform, "TutorialOkButton", new Vector2(0f, 54f), new Vector2(260f, 58f), _iconPlaySprite, "SIAP BERMAIN", true);
             controller.tutorialOkButton = okBtnObj.GetComponent<Button>();
+
+            backdrop.SetActive(false);
+        }
+
+        private static void BuildCopyrightWarningModal(Transform parent, LobbyUIController controller)
+        {
+            GameObject backdrop = CreateUIObject("CopyrightWarningBackdrop", parent);
+            StretchFull(backdrop);
+            backdrop.AddComponent<Image>().color = new Color(0.02f, 0.03f, 0.08f, 0.85f);
+            controller.copyrightWarningBackdrop = backdrop;
+
+            GameObject modal = CreateUIObject("CopyrightWarningModal", backdrop.transform);
+            RectTransform mrt = modal.GetComponent<RectTransform>();
+            mrt.anchorMin = new Vector2(0.5f, 0.5f);
+            mrt.anchorMax = new Vector2(0.5f, 0.5f);
+            mrt.sizeDelta = new Vector2(840f, 470f);
+            ApplySlicedSprite(modal, _panelFrameSprite, new Color(1f, 0.78f, 0.36f, 1f), 4f);
+
+            GameObject badge = CreateUIObject("WarningBadge", modal.transform);
+            SetTopCenterRect(badge, new Vector2(0f, -44f), new Vector2(680f, 46f));
+            CreateTMP(badge, "PERINGATAN COPYRIGHT AUDIO", 30f, TextAlignmentOptions.Center, new Color(1f, 0.76f, 0.25f), _displayFont);
+
+            GameObject closeObj = CreateUIObject("CopyrightCloseButton", modal.transform);
+            RectTransform clrt = closeObj.GetComponent<RectTransform>();
+            clrt.anchorMin = new Vector2(1f, 1f);
+            clrt.anchorMax = new Vector2(1f, 1f);
+            clrt.anchoredPosition = new Vector2(-42f, -42f);
+            clrt.sizeDelta = new Vector2(42f, 42f);
+            Image clImg = closeObj.AddComponent<Image>();
+            clImg.sprite = _iconExitSprite;
+            clImg.preserveAspect = true;
+            controller.copyrightCloseButton = closeObj.AddComponent<Button>();
+
+            GameObject bodyBox = CreateUIObject("BodyContainer", modal.transform);
+            RectTransform brt = bodyBox.GetComponent<RectTransform>();
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = new Vector2(56f, 128f);
+            brt.offsetMax = new Vector2(-56f, -96f);
+            bodyBox.AddComponent<Image>().color = new Color(0.05f, 0.07f, 0.14f, 0.76f);
+
+            GameObject bodyTxtObj = CreateUIObject("CopyrightBodyText", bodyBox.transform);
+            RectTransform trt = bodyTxtObj.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(28f, 20f);
+            trt.offsetMax = new Vector2(-28f, -20f);
+            TMP_Text bodyTxt = CreateTMP(bodyTxtObj,
+                "PERHATIAN COPYRIGHT!\n\nMode Dancing Line memutar musik berlisensi (copyright).\nHarap berhati-hati jika merekam atau melakukan streaming.",
+                20f, TextAlignmentOptions.Center, new Color(0.95f, 0.97f, 1f), _bodyFont);
+            bodyTxt.textWrappingMode = TextWrappingModes.Normal;
+            controller.copyrightWarningBodyText = bodyTxt;
+
+            GameObject cancelObj = CreateActionPillButton(modal.transform, "CopyrightCancelButton", new Vector2(-180f, 54f), new Vector2(250f, 56f), _iconExitSprite, "BATAL", false);
+            controller.copyrightCancelButton = cancelObj.GetComponent<Button>();
+
+            GameObject confirmObj = CreateActionPillButton(modal.transform, "CopyrightConfirmButton", new Vector2(180f, 54f), new Vector2(300f, 56f), _iconPlaySprite, "LANJUTKAN", true);
+            controller.copyrightConfirmButton = confirmObj.GetComponent<Button>();
 
             backdrop.SetActive(false);
         }
@@ -1323,43 +1391,29 @@ namespace DiepMultiplayer.Editor
         // UI BUILDING HELPERS
         // =========================================================================
 
-        private static GameObject BuildNeonRideLogo(Transform parent, string name, Vector2 anchoredTopLeftPos, float scale)
+        private static GameObject BuildNeonRideLogo(Transform parent, string name, Vector2 anchoredTopLeftPos, Vector2 size)
         {
             GameObject root = CreateUIObject(name, parent);
             RectTransform rt = root.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0f, 1f);
             rt.anchoredPosition = anchoredTopLeftPos;
-            rt.sizeDelta = new Vector2(460f, 140f);
-            rt.localScale = new Vector3(scale, scale, 1f);
+            rt.sizeDelta = size;
 
-            GameObject topWord = CreateUIObject("LogoTop", root.transform);
-            RectTransform trt = topWord.GetComponent<RectTransform>();
-            trt.anchoredPosition = new Vector2(-18f, 28f);
-            trt.sizeDelta = new Vector2(420f, 76f);
-            TMP_Text t1 = CreateTMP(topWord, "NEON", 72f, TextAlignmentOptions.Left, Color.white, _displayFont);
-            t1.fontStyle = FontStyles.Bold | FontStyles.Italic;
-
-            GameObject botWord = CreateUIObject("LogoBottom", root.transform);
-            RectTransform brt = botWord.GetComponent<RectTransform>();
-            brt.anchoredPosition = new Vector2(18f, -28f);
-            brt.sizeDelta = new Vector2(400f, 76f);
-            TMP_Text t2 = CreateTMP(botWord, "RIDE", 70f, TextAlignmentOptions.Left, new Color(0.36f, 0.94f, 0.88f), _displayFont);
-            t2.fontStyle = FontStyles.Bold | FontStyles.Italic;
-
-            // Speed underline swoosh
-            GameObject line1 = CreateUIObject("SwooshPrimary", root.transform);
-            RectTransform l1rt = line1.GetComponent<RectTransform>();
-            l1rt.anchoredPosition = new Vector2(20f, -64f);
-            l1rt.sizeDelta = new Vector2(360f, 5f);
-            line1.AddComponent<Image>().color = new Color(0.36f, 0.94f, 0.88f, 0.92f);
-
-            GameObject line2 = CreateUIObject("SwooshSecondary", root.transform);
-            RectTransform l2rt = line2.GetComponent<RectTransform>();
-            l2rt.anchoredPosition = new Vector2(60f, -72f);
-            l2rt.sizeDelta = new Vector2(260f, 3f);
-            line2.AddComponent<Image>().color = new Color(0.74f, 0.42f, 0.96f, 0.92f);
+            if (_logoSprite != null)
+            {
+                Image logoImg = root.AddComponent<Image>();
+                logoImg.sprite = _logoSprite;
+                logoImg.preserveAspect = true;
+                logoImg.raycastTarget = false;
+                logoImg.color = Color.white;
+            }
+            else
+            {
+                TMP_Text fallbackTxt = CreateTMP(root, "NEON RIDER", Mathf.Max(28f, size.y * 0.34f), TextAlignmentOptions.Left, Color.white, _displayFont);
+                fallbackTxt.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            }
 
             return root;
         }
@@ -1437,44 +1491,7 @@ namespace DiepMultiplayer.Editor
             };
         }
 
-        private static LobbyUIController.RoomTabEntry CreateRoomTabButton(
-            Transform parent, string name, Vector2 pos, string label, CanvasGroup targetGroup, bool startActive)
-        {
-            GameObject tabObj = CreateUIObject(name, parent);
-            RectTransform trt = tabObj.GetComponent<RectTransform>();
-            trt.anchorMin = new Vector2(0f, 0.5f);
-            trt.anchorMax = new Vector2(0f, 0.5f);
-            trt.pivot = new Vector2(0f, 0.5f);
-            trt.anchoredPosition = pos;
-            trt.sizeDelta = new Vector2(256f, 48f);
-
-            ApplySlicedSprite(tabObj, _pillFrameSprite, Color.white, 6.2f);
-            Button btn = tabObj.AddComponent<Button>();
-
-            GameObject fillObj = CreateUIObject("InnerFill", tabObj.transform);
-            RectTransform frt = fillObj.GetComponent<RectTransform>();
-            frt.anchorMin = Vector2.zero;
-            frt.anchorMax = Vector2.one;
-            frt.offsetMin = new Vector2(8f, 6f);
-            frt.offsetMax = new Vector2(-8f, -6f);
-            Image fillImg = fillObj.AddComponent<Image>();
-            fillImg.color = startActive ? new Color(0.91f, 0.94f, 0.98f, 1f) : new Color(0.11f, 0.15f, 0.25f, 0.92f);
-
-            GameObject lblObj = CreateUIObject("LabelText", tabObj.transform);
-            StretchFull(lblObj);
-            TMP_Text txt = CreateTMP(lblObj, label, 18f, TextAlignmentOptions.Center,
-                startActive ? new Color(0.09f, 0.12f, 0.18f, 1f) : Color.white, _bodyFont);
-
-            return new LobbyUIController.RoomTabEntry
-            {
-                button = btn,
-                fillImage = fillImg,
-                labelText = txt,
-                targetCardGroup = targetGroup
-            };
-        }
-
-        private static void CreateRoomStepperRow(
+        private static GameObject CreateRoomStepperRow(
             Transform parent, string name, float yOffset, string label, string initialValue,
             out Button prevBtn, out TMP_Text valueTMP, out Button nextBtn)
         {
@@ -1509,6 +1526,7 @@ namespace DiepMultiplayer.Editor
             valueTMP = CreateTMP(valObj, initialValue, 20f, TextAlignmentOptions.Center, Color.white, _bodyFont);
 
             nextBtn = CreateArrowSquareButton(ctrlBox.transform, "NextButton", new Vector2(142f, 0f), new Vector2(44f, 40f), ">");
+            return row;
         }
 
         private static GameObject CreateActionPillButton(Transform parent, string name, Vector2 bottomCenteredPos, Vector2 size, Sprite iconSprite, string label, bool highlighted)
@@ -1818,8 +1836,8 @@ namespace DiepMultiplayer.Editor
     [InitializeOnLoad]
     public static class LobbyUIAutoUpgrade
     {
-        private const string DoneSessionKey = "TronLobbyUI_NeonRide_v1";
-        private const string DonePrefKey = "TronLobbyUI_NeonRide_v1";
+        private const string DoneSessionKey = "TronLobbyUI_DancingLine_v4";
+        private const string DonePrefKey = "TronLobbyUI_DancingLine_v4";
 
         static LobbyUIAutoUpgrade()
         {
@@ -1836,12 +1854,14 @@ namespace DiepMultiplayer.Editor
                     return;
 
                 string lobbyYaml = File.ReadAllText(lobbyPath);
-                bool hasNeonRideUI = lobbyYaml.Contains("MainMenuHeroLogo") && lobbyYaml.Contains("LobbyShowcaseRig");
+                bool hasOldTabs = lobbyYaml.Contains("RoomTabsRow");
+                bool hasOld2PLabel = lobbyYaml.Contains("LANJUTKAN (2P)");
+                bool hasUpdatedDancingLine = lobbyYaml.Contains("CopyrightWarningBackdrop") && lobbyYaml.Contains("SongFilterRow") && !hasOldTabs && !hasOld2PLabel;
 
-                if (!hasNeonRideUI)
+                if (!hasUpdatedDancingLine)
                 {
                     SessionState.SetBool(DoneSessionKey, true);
-                    Debug.Log("[Neon Ride UI] Membangun Lobby UI sesuai mockup dengan asset proyek...");
+                    Debug.Log("[Neon Ride UI] Memperbarui Lobby UI (Dancing Line Copyright Modal + Song Filter)...");
                     LobbyUISetup.BuildNeonRideLobbyUI(false);
                     EditorPrefs.SetBool(DonePrefKey, true);
                 }

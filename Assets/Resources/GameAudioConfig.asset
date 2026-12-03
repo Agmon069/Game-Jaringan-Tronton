@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c2ec30253b2b8c649acccef3cad7787d, type: 3}
+  m_Name: GameAudioConfig
+  m_EditorClassIdentifier: Assembly-CSharp::DiepMultiplayer.GameAudioConfig
+  bgmMainMenu: {fileID: 8300000, guid: 8f31856fdbdcd114993b3393f7e3f7eb, type: 3}
+  bgmInGame: {fileID: 8300000, guid: e69bf1c0a4c574840a52ed106553b9ef, type: 3}
+  uiClickChoice: {fileID: 8300000, guid: bcc88c964c286064891b12a1da66de1f, type: 3}
+  crashCollision: {fileID: 8300000, guid: d5b621233a19fbe4bae1b0fd3108d707, type: 3}
+  powerUpPickup: {fileID: 8300000, guid: ec898adf5b0fa4540a0f1c61a7defe64, type: 3}

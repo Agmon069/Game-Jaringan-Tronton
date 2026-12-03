@@ -91,12 +91,34 @@ namespace DiepMultiplayer
         public Button modePrevBtn;
         public Button modeNextBtn;
         public TMP_Text modeValueText;
-        public List<string> modeOptions = new List<string> { "Tron", "Bomb Tag" };
+        public List<string> modeOptions = new List<string> { "Tron", "Bomb Tag", "Dancing Line" };
+
+        [Header("Dancing Line Steppers")]
+        public GameObject maxPlayersRow;
+        public GameObject mapRow;
+        public GameObject songFilterRow;
+        public GameObject songSelectRow;
+        public TMP_Text dancingLineInfoText;
+
+        public Button songFilterPrevBtn;
+        public Button songFilterNextBtn;
+        public TMP_Text songFilterValueText;
+        public List<string> songFilterOptions = new List<string> { "Semua Lagu", "Non-Copyright", "Copyright" };
+
+        public Button songPrevBtn;
+        public Button songNextBtn;
+        public TMP_Text songValueText;
 
         [Header("Modals")]
         public GameObject tutorialBackdrop;
         public Button tutorialCloseButton;
         public Button tutorialOkButton;
+
+        public GameObject copyrightWarningBackdrop;
+        public Button copyrightConfirmButton;
+        public Button copyrightCancelButton;
+        public Button copyrightCloseButton;
+        public TMP_Text copyrightWarningBodyText;
 
         [Header("Room Sub-Header & Pagination Buttons")]
         public Button roomBackButton;
@@ -113,11 +135,21 @@ namespace DiepMultiplayer
         private float statusRefreshTimer = 0f;
 
         private int currentMaxPlayersIdx = 0; // maps to dropdown 0..4 => 2..6 players
+        private int dancingLineMaxPlayers = 1; // 1 = Singleplayer, 2 = 2P Split Screen
         private int currentMapIdx = 0;
         private int currentModeIdx = 0;
+        private int currentSongFilterIdx = 0; // 0 = All, 1 = NonCopyright, 2 = Copyright
+        private int currentSongIdx = 0;
+        private int pendingDancingLineModeIdx = -1;
+        private bool hasConfirmedDancingLineCopyright = false;
+        private DancingLineSongCatalog songCatalog;
+        private List<DancingLineSongEntry> filteredSongs = new List<DancingLineSongEntry>();
+
+        public static LobbyUIController Instance { get; private set; }
 
         private void Awake()
         {
+            Instance = this;
             if (manajerJaringan == null)
                 manajerJaringan = FindFirstObjectByType<ManajerJaringan>();
 
@@ -127,6 +159,30 @@ namespace DiepMultiplayer
             SelectRoomTab(0);
             SetPreviewSlide(0);
             RefreshOnlineStatus();
+        }
+
+        private Action pendingCustomConfirmAction;
+
+        /// <summary>
+        /// Displays the copyright warning modal before confirming Dancing Line selection.
+        /// Returns true if confirmation modal was opened; returns false if already confirmed or modal missing.
+        /// </summary>
+        public bool RequestDancingLineCopyrightWarning(Action onConfirm)
+        {
+            if (hasConfirmedDancingLineCopyright || copyrightWarningBackdrop == null)
+                return false;
+
+            pendingCustomConfirmAction = onConfirm;
+            if (copyrightWarningBodyText != null)
+            {
+                copyrightWarningBodyText.text =
+                    "PERHATIAN COPYRIGHT!\n\n" +
+                    "Beberapa lagu pada mode Dancing Line berlisensi/copyright.\n" +
+                    "Jika Anda merekam atau melakukan live-streaming (YouTube / Twitch / TikTok), aktifkan filter Non-Copyright (seperti lagu bebas hak cipta) atau matikan musik game.\n\n" +
+                    "Mode ini mendukung Singleplayer (1P) dan Split Screen (maks. 2 Pemain). Lanjutkan memilih Dancing Line?";
+            }
+            copyrightWarningBackdrop.SetActive(true);
+            return true;
         }
 
         private void OnDestroy()
@@ -191,13 +247,25 @@ namespace DiepMultiplayer
             if (mapNextBtn != null) mapNextBtn.onClick.AddListener(() => StepMap(1));
             if (modePrevBtn != null) modePrevBtn.onClick.AddListener(() => StepMode(-1));
             if (modeNextBtn != null) modeNextBtn.onClick.AddListener(() => StepMode(1));
+            if (songFilterPrevBtn != null) songFilterPrevBtn.onClick.AddListener(() => StepSongFilter(-1));
+            if (songFilterNextBtn != null) songFilterNextBtn.onClick.AddListener(() => StepSongFilter(1));
+            if (songPrevBtn != null) songPrevBtn.onClick.AddListener(() => StepSong(-1));
+            if (songNextBtn != null) songNextBtn.onClick.AddListener(() => StepSong(1));
 
-            // Tutorial Modal
+            // Tutorial & Copyright Warning Modals
             if (tutorialCloseButton != null && tutorialCloseButton.onClick.GetPersistentEventCount() == 0)
                 tutorialCloseButton.onClick.AddListener(CloseTutorial);
             if (tutorialOkButton != null && tutorialOkButton.onClick.GetPersistentEventCount() == 0)
                 tutorialOkButton.onClick.AddListener(CloseTutorial);
             if (tutorialBackdrop != null) tutorialBackdrop.SetActive(false);
+
+            if (copyrightConfirmButton != null)
+                copyrightConfirmButton.onClick.AddListener(ConfirmDancingLineCopyright);
+            if (copyrightCancelButton != null)
+                copyrightCancelButton.onClick.AddListener(CancelDancingLineCopyright);
+            if (copyrightCloseButton != null)
+                copyrightCloseButton.onClick.AddListener(CancelDancingLineCopyright);
+            if (copyrightWarningBackdrop != null) copyrightWarningBackdrop.SetActive(false);
 
             // Pagination & Refresh fallback helpers (avoid double firing when Inspector already has persistent events)
             if (roomBackButton != null && manajerJaringan != null && roomBackButton.onClick.GetPersistentEventCount() == 0)
@@ -220,6 +288,18 @@ namespace DiepMultiplayer
 
         private void SyncInitialSteppers()
         {
+            if (modeOptions.Count < 3)
+            {
+                modeOptions = new List<string> { "Tron", "Bomb Tag", "Dancing Line" };
+            }
+
+            if (manajerJaringan != null && manajerJaringan.DropdownGameMode != null &&
+                manajerJaringan.DropdownGameMode.options.Count < 3)
+            {
+                manajerJaringan.DropdownGameMode.ClearOptions();
+                manajerJaringan.DropdownGameMode.AddOptions(new List<string>(modeOptions));
+            }
+
             if (manajerJaringan != null && manajerJaringan.DropdownMaxPlayer != null)
             {
                 currentMaxPlayersIdx = Mathf.Clamp(manajerJaringan.DropdownMaxPlayer.value, 0, Mathf.Max(0, manajerJaringan.DropdownMaxPlayer.options.Count - 1));
@@ -245,12 +325,29 @@ namespace DiepMultiplayer
                 currentModeIdx = Mathf.Clamp(PlayerPrefs.GetInt(ManajerJaringan.PrefGameModeKey, 0), 0, Mathf.Max(0, modeOptions.Count - 1));
             }
 
+            // Always show Copyright warning before choosing Dancing Line in Lobby
+            if (currentModeIdx == (int)GameModeType.DancingLine)
+            {
+                currentModeIdx = 0;
+            }
+
+            songCatalog = Resources.Load<DancingLineSongCatalog>("DancingLineCatalog");
+            dancingLineMaxPlayers = Mathf.Clamp(PlayerPrefs.GetInt(ManajerJaringan.PrefDancingLinePlayerCountKey, 1), 1, 2);
+            currentSongFilterIdx = Mathf.Clamp(PlayerPrefs.GetInt(ManajerJaringan.PrefCopyrightFilterKey, 0), 0, 2);
+            RefreshFilteredSongs(PlayerPrefs.GetString(ManajerJaringan.PrefSongIdKey, "mr_brightside"));
+
             ApplyStepperTextsAndDropdowns();
         }
 
         private void StepMaxPlayers(int delta)
         {
             PlayClick();
+            if (currentModeIdx == (int)GameModeType.DancingLine)
+            {
+                dancingLineMaxPlayers = (dancingLineMaxPlayers == 1) ? 2 : 1;
+                ApplyStepperTextsAndDropdowns();
+                return;
+            }
             int count = (manajerJaringan != null && manajerJaringan.DropdownMaxPlayer != null && manajerJaringan.DropdownMaxPlayer.options.Count > 0)
                 ? manajerJaringan.DropdownMaxPlayer.options.Count
                 : 5;
@@ -270,19 +367,131 @@ namespace DiepMultiplayer
         {
             PlayClick();
             if (modeOptions.Count == 0) return;
-            currentModeIdx = (currentModeIdx + delta + modeOptions.Count) % modeOptions.Count;
+            int candidateIdx = (currentModeIdx + delta + modeOptions.Count) % modeOptions.Count;
+
+            if (candidateIdx == (int)GameModeType.DancingLine && !hasConfirmedDancingLineCopyright)
+            {
+                pendingDancingLineModeIdx = candidateIdx;
+                if (RequestDancingLineCopyrightWarning(null))
+                {
+                    return;
+                }
+            }
+
+            if (candidateIdx != (int)GameModeType.DancingLine)
+            {
+                hasConfirmedDancingLineCopyright = false;
+            }
+
+            currentModeIdx = candidateIdx;
+            if (currentModeIdx == (int)GameModeType.DancingLine)
+            {
+                currentMaxPlayersIdx = 0; // Lock to 2 players
+            }
             ApplyStepperTextsAndDropdowns();
+        }
+
+        private void ConfirmDancingLineCopyright()
+        {
+            PlayClick();
+            hasConfirmedDancingLineCopyright = true;
+            if (copyrightWarningBackdrop != null)
+                copyrightWarningBackdrop.SetActive(false);
+
+            Action custom = pendingCustomConfirmAction;
+            pendingCustomConfirmAction = null;
+            if (custom != null)
+            {
+                pendingDancingLineModeIdx = -1;
+                custom.Invoke();
+                return;
+            }
+
+            currentModeIdx = pendingDancingLineModeIdx >= 0
+                ? pendingDancingLineModeIdx
+                : (int)GameModeType.DancingLine;
+            pendingDancingLineModeIdx = -1;
+            currentMaxPlayersIdx = 0; // Lock strictly to 2 players
+            ApplyStepperTextsAndDropdowns();
+        }
+
+        private void CancelDancingLineCopyright()
+        {
+            PlayClick();
+            pendingDancingLineModeIdx = -1;
+            pendingCustomConfirmAction = null;
+            hasConfirmedDancingLineCopyright = false;
+            if (copyrightWarningBackdrop != null)
+                copyrightWarningBackdrop.SetActive(false);
+            ApplyStepperTextsAndDropdowns();
+        }
+
+        private void StepSongFilter(int delta)
+        {
+            PlayClick();
+            int count = Mathf.Max(1, songFilterOptions.Count);
+            currentSongFilterIdx = (currentSongFilterIdx + delta + count) % count;
+            RefreshFilteredSongs(null);
+            ApplyStepperTextsAndDropdowns();
+        }
+
+        private void StepSong(int delta)
+        {
+            PlayClick();
+            if (filteredSongs.Count <= 1) return;
+            currentSongIdx = (currentSongIdx + delta + filteredSongs.Count) % filteredSongs.Count;
+            ApplyStepperTextsAndDropdowns();
+        }
+
+        private void RefreshFilteredSongs(string preferredSongId)
+        {
+            if (songCatalog == null)
+                songCatalog = Resources.Load<DancingLineSongCatalog>("DancingLineCatalog");
+
+            filteredSongs.Clear();
+            if (songCatalog != null)
+            {
+                filteredSongs = songCatalog.GetFilteredSongs((SongCopyrightFilter)currentSongFilterIdx);
+            }
+
+            currentSongIdx = 0;
+            if (!string.IsNullOrEmpty(preferredSongId) && filteredSongs.Count > 0)
+            {
+                int found = filteredSongs.FindIndex(s => s != null && s.songId == preferredSongId);
+                if (found >= 0) currentSongIdx = found;
+            }
         }
 
         private void ApplyStepperTextsAndDropdowns()
         {
+            bool isDancingLine = currentModeIdx == (int)GameModeType.DancingLine;
+            if (isDancingLine)
+            {
+                currentMaxPlayersIdx = 0;
+                dancingLineMaxPlayers = Mathf.Clamp(dancingLineMaxPlayers, 1, 2);
+                PlayerPrefs.SetInt(ManajerJaringan.PrefDancingLinePlayerCountKey, dancingLineMaxPlayers);
+            }
+
             int playerNum = currentMaxPlayersIdx + 2;
-            if (maxPlayerValueText != null) maxPlayerValueText.text = playerNum.ToString();
+            if (maxPlayerValueText != null)
+            {
+                maxPlayerValueText.text = isDancingLine
+                    ? (dancingLineMaxPlayers == 1 ? "1 (Singleplayer)" : "2 (Split Screen)")
+                    : playerNum.ToString();
+            }
+            if (maxPlayerPrevBtn != null) maxPlayerPrevBtn.interactable = true;
+            if (maxPlayerNextBtn != null) maxPlayerNextBtn.interactable = true;
+
             if (manajerJaringan != null && manajerJaringan.DropdownMaxPlayer != null)
             {
                 manajerJaringan.DropdownMaxPlayer.value = currentMaxPlayersIdx;
                 manajerJaringan.DropdownMaxPlayer.RefreshShownValue();
             }
+
+            if (mapRow != null) mapRow.SetActive(!isDancingLine);
+            if (songFilterRow != null) songFilterRow.SetActive(isDancingLine);
+            if (songSelectRow != null) songSelectRow.SetActive(isDancingLine);
+            if (dancingLineInfoText != null) dancingLineInfoText.gameObject.SetActive(isDancingLine);
 
             if (mapOptions.Count > 0)
             {
@@ -306,6 +515,48 @@ namespace DiepMultiplayer
                 }
                 PlayerPrefs.SetInt(ManajerJaringan.PrefGameModeKey, currentModeIdx);
             }
+
+            if (songFilterValueText != null && songFilterOptions.Count > 0)
+            {
+                songFilterValueText.text = songFilterOptions[Mathf.Clamp(currentSongFilterIdx, 0, songFilterOptions.Count - 1)];
+            }
+            PlayerPrefs.SetInt(ManajerJaringan.PrefCopyrightFilterKey, currentSongFilterIdx);
+
+            bool hasSong = filteredSongs.Count > 0;
+            if (hasSong)
+            {
+                currentSongIdx = Mathf.Clamp(currentSongIdx, 0, filteredSongs.Count - 1);
+                DancingLineSongEntry entry = filteredSongs[currentSongIdx];
+                if (songValueText != null)
+                {
+                    songValueText.text = entry.title + (entry.isCopyright ? " [©]" : " [Free]");
+                }
+                if (dancingLineInfoText != null)
+                {
+                    string copyTag = entry.isCopyright ? "<color=#FFAA44>Lagu Copyright</color>" : "<color=#55FF99>Non-Copyright</color>";
+                    string modeScope = dancingLineMaxPlayers == 1 ? "Singleplayer 1P" : "Split Screen 2P";
+                    dancingLineInfoText.text = $"{modeScope}  •  {copyTag}  •  {(int)entry.bpm} BPM";
+                }
+                PlayerPrefs.SetString(ManajerJaringan.PrefSongIdKey, entry.songId);
+            }
+            else
+            {
+                if (songValueText != null) songValueText.text = "Tidak ada lagu";
+                if (dancingLineInfoText != null)
+                {
+                    dancingLineInfoText.text = "<color=#FF6688>Filter Non-Copyright kosong! Pilih 'Semua' atau 'Copyright'.</color>";
+                }
+                PlayerPrefs.SetString(ManajerJaringan.PrefSongIdKey, "");
+            }
+
+            if (songPrevBtn != null) songPrevBtn.interactable = filteredSongs.Count > 1;
+            if (songNextBtn != null) songNextBtn.interactable = filteredSongs.Count > 1;
+
+            if (createRoomSubmitButton != null)
+            {
+                createRoomSubmitButton.interactable = !isDancingLine || hasSong;
+            }
+            PlayerPrefs.Save();
         }
 
         private void Update()
@@ -353,6 +604,11 @@ namespace DiepMultiplayer
             // Close modals with Escape
             if (kb.escapeKey.wasPressedThisFrame)
             {
+                if (copyrightWarningBackdrop != null && copyrightWarningBackdrop.activeSelf)
+                {
+                    CancelDancingLineCopyright();
+                    return;
+                }
                 if (tutorialBackdrop != null && tutorialBackdrop.activeSelf)
                 {
                     CloseTutorial();
@@ -370,7 +626,8 @@ namespace DiepMultiplayer
                 }
             }
 
-            if ((tutorialBackdrop != null && tutorialBackdrop.activeSelf) ||
+            if ((copyrightWarningBackdrop != null && copyrightWarningBackdrop.activeSelf) ||
+                (tutorialBackdrop != null && tutorialBackdrop.activeSelf) ||
                 (OptionsPanelUI.Instance != null && OptionsPanelUI.Instance.optionsBackdrop != null && OptionsPanelUI.Instance.optionsBackdrop.activeSelf))
             {
                 return;
@@ -578,7 +835,7 @@ namespace DiepMultiplayer
             if (footerHintText != null && manajerJaringan != null && manajerJaringan.RoomPanel != null && manajerJaringan.RoomPanel.activeInHierarchy)
             {
                 if (activeRoomTabIndex == 0)
-                    footerHintText.text = "Buat room baru dan atur jumlah pemain, map, serta mode (Tron / Bomb Tag).";
+                    footerHintText.text = "Buat room baru dan atur jumlah pemain, map/lagu, serta mode (Tron / Bomb Tag / Dancing Line).";
                 else if (activeRoomTabIndex == 1)
                     footerHintText.text = "Masuk ke room acak yang tersedia atau buat room otomatis.";
                 else

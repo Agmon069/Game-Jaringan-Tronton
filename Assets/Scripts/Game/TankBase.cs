@@ -163,10 +163,14 @@ namespace DiepMultiplayer
             currentHealth = maxHealth;
             currentMoveSpeed = baseMoveSpeed;
             currentFireRate = baseFireRate;
+            if (GameManager.Instance != null)
+            {
+                arenaBoundLimit = GameManager.Instance.currentArenaBoundLimit;
+            }
             SetWeaponVisual(PowerUpType.None);
+            EnsureOverheadBombVisualSetup();
             if (overheadBombVisual != null)
             {
-                baseOverheadBombScale = overheadBombVisual.transform.localScale;
                 overheadBombVisual.SetActive(false);
             }
         }
@@ -176,17 +180,263 @@ namespace DiepMultiplayer
             Collider col = GetComponent<Collider>();
             if (col != null)
             {
-                col.isTrigger = GameManager.IsBombTagMode;
+                bool isBombTag = GameManager.IsBombTagMode;
+                col.isTrigger = isBombTag;
+                if (col is SphereCollider sc)
+                {
+                    sc.radius = isBombTag ? 1.25f : 0.65f;
+                }
             }
+        }
+
+        private void OnTriggerEnter(Collider other)
+        {
+            HandleBombTagTriggerContact(other);
+        }
+
+        private void OnTriggerStay(Collider other)
+        {
+            HandleBombTagTriggerContact(other);
+        }
+
+        private void HandleBombTagTriggerContact(Collider other)
+        {
+            if (!GameManager.IsBombTagMode || other == null || currentHealth <= 0 || !gameObject.activeInHierarchy)
+                return;
+            if (!IsAuthoritativeInstance())
+                return;
+
+            TankBase otherCycle = other.GetComponentInParent<TankBase>();
+            if (otherCycle != null && otherCycle != this && otherCycle.currentHealth > 0 && otherCycle.gameObject.activeInHierarchy)
+            {
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.TryHandleBombTagTouch(this, otherCycle);
+                }
+            }
+        }
+
+        private const float DefaultOverheadBombHeight = 2.30f;
+        private const float TargetOverheadBombSize = 1.45f;
+        private bool overheadBombInitialized = false;
+        private Transform cachedOverheadCanvas;
+        private float defaultOverheadCanvasY = 2.4f;
+        private Light cachedBombDangerLight;
+
+        /// <summary>
+        /// Ensures the overhead 3D bomb visual exists, is centered above the vehicle roof,
+        /// uses URP-compatible shaders, and has a visible danger point light.
+        /// </summary>
+        private void EnsureOverheadBombVisualSetup()
+        {
+            if (overheadBombInitialized && overheadBombVisual != null)
+                return;
+
+            if (cachedOverheadCanvas == null)
+            {
+                cachedOverheadCanvas = transform.Find("OverheadCanvas");
+                if (cachedOverheadCanvas != null)
+                {
+                    defaultOverheadCanvasY = cachedOverheadCanvas.localPosition.y;
+                }
+            }
+
+            if (overheadBombVisual == null)
+            {
+                Transform existing = transform.Find("OverheadBomb");
+                if (existing != null)
+                {
+                    overheadBombVisual = existing.gameObject;
+                }
+                else
+                {
+                    overheadBombVisual = new GameObject("OverheadBomb");
+                    overheadBombVisual.transform.SetParent(transform, false);
+                }
+            }
+
+            overheadBombVisual.transform.localPosition = new Vector3(0f, DefaultOverheadBombHeight, 0f);
+            if (overheadBombVisual.transform.localScale.sqrMagnitude < 0.0001f)
+            {
+                overheadBombVisual.transform.localScale = Vector3.one;
+            }
+            baseOverheadBombScale = overheadBombVisual.transform.localScale;
+
+            Transform primaryMeshRoot = FindPrimaryChildWithMesh(overheadBombVisual.transform);
+            if (primaryMeshRoot == null)
+            {
+                primaryMeshRoot = CreateProceduralBombVisual(overheadBombVisual.transform);
+            }
+            else
+            {
+                UpgradeBombMaterialsToURP(overheadBombVisual);
+                if (TryCalculateBoundsInContainer(overheadBombVisual.transform, out Bounds localBounds))
+                {
+                    float maxDim = Mathf.Max(localBounds.size.x, localBounds.size.y, localBounds.size.z, 0.001f);
+                    if (maxDim < 0.75f || maxDim > 2.25f)
+                    {
+                        primaryMeshRoot.localScale *= TargetOverheadBombSize / maxDim;
+                        TryCalculateBoundsInContainer(overheadBombVisual.transform, out localBounds);
+                    }
+
+                    // Koreksi offset lama yang menenggelamkan BombMesh hingga y ~ -2.30 di bawah lantai.
+                    if (localBounds.center.magnitude > 0.2f)
+                    {
+                        primaryMeshRoot.localPosition -= localBounds.center;
+                    }
+                }
+            }
+
+            cachedBombDangerLight = overheadBombVisual.GetComponentInChildren<Light>(true);
+            if (cachedBombDangerLight == null)
+            {
+                GameObject glowObj = new GameObject("BombDangerLight");
+                glowObj.transform.SetParent(overheadBombVisual.transform, false);
+                glowObj.transform.localPosition = Vector3.zero;
+                cachedBombDangerLight = glowObj.AddComponent<Light>();
+                cachedBombDangerLight.type = LightType.Point;
+                cachedBombDangerLight.color = new Color(1f, 0.25f, 0.08f, 1f);
+                cachedBombDangerLight.range = 6.5f;
+                cachedBombDangerLight.intensity = 4.2f;
+            }
+
+            overheadBombInitialized = true;
+        }
+
+        private static Transform FindPrimaryChildWithMesh(Transform container)
+        {
+            MeshFilter[] filters = container.GetComponentsInChildren<MeshFilter>(true);
+            foreach (var mf in filters)
+            {
+                if (mf == null || mf.sharedMesh == null || mf.transform == container) continue;
+                Transform cur = mf.transform;
+                while (cur.parent != null && cur.parent != container)
+                {
+                    cur = cur.parent;
+                }
+                if (cur.parent == container) return cur;
+            }
+            return null;
+        }
+
+        private static bool TryCalculateBoundsInContainer(Transform container, out Bounds localBounds)
+        {
+            localBounds = new Bounds(Vector3.zero, Vector3.zero);
+            bool hasBounds = false;
+            Matrix4x4 containerWorldToLocal = container.worldToLocalMatrix;
+
+            foreach (var mf in container.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Bounds meshB = mf.sharedMesh.bounds;
+                Vector3 c = meshB.center;
+                Vector3 e = meshB.extents;
+                Matrix4x4 toContainer = containerWorldToLocal * mf.transform.localToWorldMatrix;
+
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    for (int sy = -1; sy <= 1; sy += 2)
+                    {
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            Vector3 pt = toContainer.MultiplyPoint3x4(c + new Vector3(e.x * sx, e.y * sy, e.z * sz));
+                            if (!hasBounds)
+                            {
+                                localBounds = new Bounds(pt, Vector3.zero);
+                                hasBounds = true;
+                            }
+                            else
+                            {
+                                localBounds.Encapsulate(pt);
+                            }
+                        }
+                    }
+                }
+            }
+            return hasBounds;
+        }
+
+        private static void UpgradeBombMaterialsToURP(GameObject root)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit == null) return;
+
+            foreach (var mr in root.GetComponentsInChildren<Renderer>(true))
+            {
+                Material[] mats = mr.materials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material mat = mats[i];
+                    if (mat != null && mat.shader != null &&
+                        (mat.shader.name == "Standard" || mat.shader.name.Contains("Error")))
+                    {
+                        Material upgraded = new Material(urpLit);
+                        if (mat.HasProperty("_Color")) upgraded.SetColor("_BaseColor", mat.GetColor("_Color"));
+                        if (mat.HasProperty("_MainTex")) upgraded.SetTexture("_BaseMap", mat.GetTexture("_MainTex"));
+                        mats[i] = upgraded;
+                        changed = true;
+                    }
+                }
+                if (changed) mr.materials = mats;
+            }
+        }
+
+        private static Transform CreateProceduralBombVisual(Transform parent)
+        {
+            GameObject holder = new GameObject("BombFallback");
+            holder.transform.SetParent(parent, false);
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+            GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sphere.name = "BombBody";
+            sphere.transform.SetParent(holder.transform, false);
+            sphere.transform.localScale = Vector3.one * 1.05f;
+            Destroy(sphere.GetComponent<Collider>());
+            Renderer bodyRend = sphere.GetComponent<Renderer>();
+            if (bodyRend != null && urpLit != null)
+            {
+                Material bodyMat = new Material(urpLit);
+                bodyMat.SetColor("_BaseColor", new Color(0.12f, 0.12f, 0.15f));
+                bodyMat.SetColor("_Color", new Color(0.12f, 0.12f, 0.15f));
+                bodyRend.material = bodyMat;
+            }
+
+            GameObject spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            spark.name = "BombSpark";
+            spark.transform.SetParent(holder.transform, false);
+            spark.transform.localPosition = new Vector3(0f, 0.68f, 0f);
+            spark.transform.localScale = Vector3.one * 0.34f;
+            Destroy(spark.GetComponent<Collider>());
+            Renderer sparkRend = spark.GetComponent<Renderer>();
+            if (sparkRend != null && urpLit != null)
+            {
+                Material sparkMat = new Material(urpLit);
+                sparkMat.SetColor("_BaseColor", new Color(1f, 0.28f, 0.05f));
+                sparkMat.SetColor("_Color", new Color(1f, 0.28f, 0.05f));
+                sparkMat.EnableKeyword("_EMISSION");
+                sparkMat.SetColor("_EmissionColor", new Color(1f, 0.35f, 0.05f) * 3.5f);
+                sparkRend.material = sparkMat;
+            }
+
+            return holder.transform;
         }
 
         public void SetBombActive(bool active)
         {
             hasBomb = active;
+            EnsureOverheadBombVisualSetup();
             if (overheadBombVisual != null)
             {
                 overheadBombVisual.SetActive(active);
                 overheadBombVisual.transform.localScale = baseOverheadBombScale;
+            }
+            if (cachedOverheadCanvas != null)
+            {
+                Vector3 canvasPos = cachedOverheadCanvas.localPosition;
+                canvasPos.y = active ? (defaultOverheadCanvasY + 0.90f) : defaultOverheadCanvasY;
+                cachedOverheadCanvas.localPosition = canvasPos;
             }
         }
 
@@ -203,10 +453,19 @@ namespace DiepMultiplayer
 
         private void UpdateOverheadBombVisual()
         {
+            if (overheadBombVisual == null && !hasBomb) return;
+            if (hasBomb) EnsureOverheadBombVisualSetup();
             if (overheadBombVisual == null) return;
+
             if (overheadBombVisual.activeSelf != hasBomb)
             {
                 overheadBombVisual.SetActive(hasBomb);
+                if (cachedOverheadCanvas != null)
+                {
+                    Vector3 canvasPos = cachedOverheadCanvas.localPosition;
+                    canvasPos.y = hasBomb ? (defaultOverheadCanvasY + 0.90f) : defaultOverheadCanvasY;
+                    cachedOverheadCanvas.localPosition = canvasPos;
+                }
             }
             if (!hasBomb) return;
 
@@ -216,6 +475,15 @@ namespace DiepMultiplayer
             float pulseAmp = tLeft < 4f ? 0.22f : 0.08f;
             float factor = 1f + Mathf.Sin(Time.time * pulseSpeed) * pulseAmp;
             overheadBombVisual.transform.localScale = baseOverheadBombScale * factor;
+
+            Vector3 bombLocalPos = overheadBombVisual.transform.localPosition;
+            bombLocalPos.y = DefaultOverheadBombHeight + Mathf.Sin(Time.time * 4.5f) * 0.12f;
+            overheadBombVisual.transform.localPosition = bombLocalPos;
+
+            if (cachedBombDangerLight != null)
+            {
+                cachedBombDangerLight.intensity = 3.2f + (Mathf.Sin(Time.time * pulseSpeed) * 0.5f + 0.5f) * 3.0f;
+            }
         }
 
         protected virtual void OnDisable()
@@ -355,6 +623,10 @@ namespace DiepMultiplayer
 
         public void InitializeDirectionAndTrail(Vector3 initialDir)
         {
+            if (GameManager.Instance != null)
+            {
+                arenaBoundLimit = GameManager.Instance.currentArenaBoundLimit;
+            }
             moveDirection = SnapToCardinal(initialDir);
             queuedTurnDirection = Vector3.zero;
             transform.rotation = Quaternion.LookRotation(moveDirection);
@@ -582,27 +854,33 @@ namespace DiepMultiplayer
                 }
             }
 
-            if (spawnGraceTimer > 0f) return;
+            if (spawnGraceTimer > 0f && !GameManager.IsBombTagMode) return;
 
-            // 2. Check Overlap at Front Nose of Light Cycle / Car
-            Vector3 nosePos = GameManager.IsBombTagMode
-                ? (transform.position + moveDirection * 0.55f)
-                : (transform.position + moveDirection * 0.85f);
-            float checkRadius = GameManager.IsBombTagMode ? 0.95f : 0.45f;
-            Collider[] hits = Physics.OverlapSphere(nosePos, checkRadius);
+            if (GameManager.IsBombTagMode)
+            {
+                // Generous full-body & front bumper detection in Bomb Tag so side/rear/diagonal bumps always transfer cleanly
+                Collider[] bodyHits = Physics.OverlapSphere(transform.position, 1.55f, ~0, QueryTriggerInteraction.Collide);
+                if (ProcessBombTagColliderHits(bodyHits)) return;
+
+                Vector3 frontPos = transform.position + moveDirection * 0.95f;
+                Collider[] frontHits = Physics.OverlapSphere(frontPos, 1.25f, ~0, QueryTriggerInteraction.Collide);
+                ProcessBombTagColliderHits(frontHits);
+                return;
+            }
+
+            // 2. Check Overlap at Front Nose of Light Cycle / Car (Tron Mode)
+            Vector3 nosePos = transform.position + moveDirection * 0.85f;
+            Collider[] hits = Physics.OverlapSphere(nosePos, 0.45f);
             foreach (Collider hit in hits)
             {
                 if (hit == null) continue;
 
-                if (!GameManager.IsBombTagMode)
+                TronTrailSegment seg = hit.GetComponent<TronTrailSegment>();
+                if (seg != null)
                 {
-                    TronTrailSegment seg = hit.GetComponent<TronTrailSegment>();
-                    if (seg != null)
-                    {
-                        OnHitTrailSegment(seg);
-                        if (currentHealth <= 0) return;
-                        continue;
-                    }
+                    OnHitTrailSegment(seg);
+                    if (currentHealth <= 0) return;
+                    continue;
                 }
 
                 TankBase otherCycle = hit.GetComponentInParent<TankBase>();
@@ -611,6 +889,54 @@ namespace DiepMultiplayer
                     OnHitOtherCycle(otherCycle);
                     if (currentHealth <= 0) return;
                 }
+            }
+        }
+
+        private bool ProcessBombTagColliderHits(Collider[] hits)
+        {
+            if (hits == null || GameManager.Instance == null) return false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hit = hits[i];
+                if (hit == null) continue;
+                TankBase otherCycle = hit.GetComponentInParent<TankBase>();
+                if (otherCycle != null && otherCycle != this && otherCycle.currentHealth > 0 && otherCycle.gameObject.activeInHierarchy)
+                {
+                    if (GameManager.Instance.TryHandleBombTagTouch(this, otherCycle))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Steers/pushes a tank briefly away after passing or blocking a bomb so cars separate cleanly.
+        /// </summary>
+        public void PushAwayFromContact(Vector3 otherPos)
+        {
+            if (!IsAuthoritativeInstance() || currentHealth <= 0) return;
+            Vector3 away = transform.position - otherPos;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f) away = -moveDirection;
+            away.Normalize();
+
+            Vector3 newPos = transform.position + away * 1.15f;
+            newPos.x = Mathf.Clamp(newPos.x, -arenaBoundLimit + 1.0f, arenaBoundLimit - 1.0f);
+            newPos.z = Mathf.Clamp(newPos.z, -arenaBoundLimit + 1.0f, arenaBoundLimit - 1.0f);
+            transform.position = newPos;
+
+            // Turn 90 deg or away from target if heading directly at them
+            if (Vector3.Dot(moveDirection, -away) > 0.45f)
+            {
+                Vector3 bounceDir = SnapToCardinal(away);
+                if (Mathf.Abs(Vector3.Dot(bounceDir, moveDirection)) > 0.1f)
+                {
+                    Vector3 left = SnapToCardinal(Vector3.Cross(moveDirection, Vector3.up));
+                    bounceDir = Vector3.Dot(left, away) >= 0f ? left : -left;
+                }
+                ExecuteTurn(bounceDir);
             }
         }
 
@@ -657,7 +983,7 @@ namespace DiepMultiplayer
 
         public virtual void OnHitOtherCycle(TankBase otherCycle)
         {
-            if (otherCycle == null || otherCycle == this || currentHealth <= 0 || spawnGraceTimer > 0f) return;
+            if (otherCycle == null || otherCycle == this || currentHealth <= 0) return;
             if (!IsAuthoritativeInstance()) return;
 
             if (GameManager.IsBombTagMode)
@@ -668,6 +994,8 @@ namespace DiepMultiplayer
                 }
                 return;
             }
+
+            if (spawnGraceTimer > 0f) return;
 
             if (isShieldActive)
             {

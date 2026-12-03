@@ -29,6 +29,7 @@ namespace DiepMultiplayer
 
         protected override void Awake()
         {
+            isBot = false;
             base.Awake();
             if (rb == null) rb = GetComponent<Rigidbody>();
             if (rb != null)
@@ -39,6 +40,22 @@ namespace DiepMultiplayer
             if (overheadCanvas != null)
             {
                 overheadCanvas.gameObject.SetActive(false);
+            }
+
+            if (PhotonNetwork.IsConnected)
+            {
+                if (photonView != null && photonView.Owner != null)
+                {
+                    actorNumber = photonView.Owner.ActorNumber;
+                }
+                else if (photonView == null || photonView.IsMine)
+                {
+                    actorNumber = PhotonNetwork.LocalPlayer != null ? PhotonNetwork.LocalPlayer.ActorNumber : 1;
+                }
+            }
+            else
+            {
+                actorNumber = 1;
             }
         }
 
@@ -279,6 +296,12 @@ namespace DiepMultiplayer
         public override void Respawn()
         {
             if (!IsAuthoritativeInstance()) return;
+
+            // Eliminated Bomb Tag players cannot respawn individually during an active match
+            if (GameManager.IsBombTagMode && GameManager.Instance != null && !GameManager.Instance.isBombTagResettingMatch)
+            {
+                return;
+            }
 
             Vector3 spawnPos = GameManager.Instance != null ? GameManager.Instance.GetRandomSpawnPosition() : Vector3.zero;
             if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom && photonView != null)

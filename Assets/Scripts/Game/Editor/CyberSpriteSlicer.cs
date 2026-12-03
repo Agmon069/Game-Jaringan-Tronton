@@ -70,6 +70,12 @@ namespace DiepMultiplayer.Editor
                 new Rect(88f, 82f, 653f, 616f),
                 Vector4.zero,
                 1024
+            ),
+            new SpriteSpec(
+                "Assets/UI/logoNeon RIde.png",
+                new Rect(84f, 134f, 1510f, 702f),
+                Vector4.zero,
+                2048
             )
         };
 

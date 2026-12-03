@@ -56,6 +56,12 @@ MonoBehaviour:
   - RPC_RestartBombTagMatch
   - RPC_SetBombHolder
   - RPC_SyncBombTimer
+  - RPC_BeginDancingLineCountdown
+  - RPC_EndDancingLineMatch
+  - RPC_NotifyCrash
+  - RPC_SyncRunnerState
+  - RPC_SyncTurn
+  - RPC_NotifyPenalty
   DisableAutoOpenWizard: 1
   ShowSettings: 0
   DevRegionSetOnce: 0

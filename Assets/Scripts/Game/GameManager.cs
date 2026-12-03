@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 using Photon.Pun;
 using Photon.Realtime;
 using TMPro;
@@ -13,12 +14,16 @@ namespace DiepMultiplayer
     {
         public static GameManager Instance { get; private set; }
         public static bool IsBombTagMode => Instance != null && Instance.currentGameMode == GameModeType.BombTag;
+        public static bool IsDancingLineMode => Instance != null && Instance.currentGameMode == GameModeType.DancingLine;
 
         [Header("Game Mode")]
         public GameModeType currentGameMode = GameModeType.Tron;
 
-        [Header("Spawn Settings")]
+        [Header("Spawn & Arena Settings")]
         public float spawnAreaRadius = 52f;
+        public float tronArenaSize = 140f;
+        public float bombTagArenaSize = 84f;
+        public float currentArenaBoundLimit { get; private set; } = 68.4f;
         public int maxCombatants = 6;
 
         [Header("VFX & Skybox")]
@@ -46,6 +51,9 @@ namespace DiepMultiplayer
         public string bombHolderName = "";
         public bool bombTagMatchEnded = false;
 
+        public bool isBombTagResettingMatch { get; private set; } = false;
+        public bool isLocalSpectating { get; private set; } = false;
+
         [Header("Game Over UI")]
         public GameOverUI gameOverUI;
 
@@ -60,9 +68,14 @@ namespace DiepMultiplayer
 
         private bool bombRoundRunning = false;
         private bool bombExplosionPending = false;
+        private bool initialBombAssigned = false;
         private float lastBombTransferTime = -10f;
+        private float lastShieldBlockSfxTime = -10f;
         private float timerSyncAccumulator = 0f;
-        private const float BombTagCooldown = 0.85f;
+        private const float BombTagCooldown = 1.05f;
+
+        private int spectateTargetIndex = 0;
+        private TankBase currentSpectateTank = null;
 
         private void Awake()
         {
@@ -73,7 +86,16 @@ namespace DiepMultiplayer
                 return;
             }
 
+            // Pastikan scene PhotonView selalu punya ViewID valid agar semua RPC Bomb Tag terkirim di Room multiplayer
+            PhotonView pv = GetComponent<PhotonView>();
+            if (pv != null && pv.ViewID <= 0)
+            {
+                if (pv.sceneViewId <= 0) pv.sceneViewId = 1;
+                pv.ViewID = pv.sceneViewId;
+            }
+
             DetermineGameMode();
+            ConfigureArenaForGameMode();
         }
 
         private void DetermineGameMode()
@@ -91,6 +113,64 @@ namespace DiepMultiplayer
             }
         }
 
+        private void ConfigureArenaForGameMode()
+        {
+            if (IsDancingLineMode)
+            {
+                return;
+            }
+
+            float arenaSize = IsBombTagMode ? bombTagArenaSize : tronArenaSize;
+            float half = arenaSize * 0.5f;
+
+            currentArenaBoundLimit = half - 1.6f;
+            spawnAreaRadius = IsBombTagMode ? Mathf.Max(20f, half - 10f) : 52f;
+
+            GameObject wallsRoot = GameObject.Find("ArenaWalls");
+            if (wallsRoot != null)
+            {
+                for (int i = 0; i < wallsRoot.transform.childCount; i++)
+                {
+                    Transform wall = wallsRoot.transform.GetChild(i);
+                    Vector3 p = wall.position;
+                    Vector3 s = wall.localScale;
+                    if (Mathf.Abs(p.z) >= Mathf.Abs(p.x))
+                    {
+                        float signZ = p.z >= 0f ? 1f : -1f;
+                        float thickness = Mathf.Max(1f, s.z);
+                        wall.position = new Vector3(0f, p.y, signZ * half);
+                        wall.localScale = new Vector3(arenaSize + thickness, s.y, thickness);
+                    }
+                    else
+                    {
+                        float signX = p.x >= 0f ? 1f : -1f;
+                        float thickness = Mathf.Max(1f, s.x);
+                        wall.position = new Vector3(signX * half, p.y, 0f);
+                        wall.localScale = new Vector3(thickness, s.y, arenaSize + thickness);
+                    }
+                }
+            }
+
+            GameObject floor = GameObject.Find("ArenaFloor");
+            if (floor != null)
+            {
+                float planeScale = (arenaSize + 5f) / 10f;
+                floor.transform.localScale = new Vector3(planeScale, 1f, planeScale);
+            }
+
+            ArenaSpawner spawner = FindFirstObjectByType<ArenaSpawner>();
+            if (spawner != null)
+            {
+                float itemBound = Mathf.Max(15f, half - 7f);
+                spawner.minX = -itemBound;
+                spawner.maxX = itemBound;
+                spawner.minZ = -itemBound;
+                spawner.maxZ = itemBound;
+                spawner.initialPowerUpCount = IsBombTagMode ? 12 : 22;
+                spawner.gridTiling = IsBombTagMode ? 28f : 48f;
+            }
+        }
+
         private void Start()
         {
             if (tronSkyboxMaterial != null)
@@ -100,6 +180,23 @@ namespace DiepMultiplayer
                 {
                     Camera.main.clearFlags = CameraClearFlags.Skybox;
                 }
+            }
+
+            if (IsDancingLineMode)
+            {
+                if (hudBombTagPanel != null) hudBombTagPanel.SetActive(false);
+
+                DancingLineModeController dlController = FindFirstObjectByType<DancingLineModeController>(FindObjectsInactive.Include);
+                if (dlController == null)
+                {
+                    GameObject dlObj = new GameObject("DancingLineManager");
+                    PhotonView dlPv = dlObj.AddComponent<PhotonView>();
+                    dlPv.sceneViewId = 2;
+                    dlPv.ViewID = 2;
+                    dlController = dlObj.AddComponent<DancingLineModeController>();
+                }
+                dlController.BeginDancingLineMode(tronSkyboxMaterial, explosionVfxPrefab);
+                return;
             }
 
             if (hudBombTagPanel != null)
@@ -124,6 +221,13 @@ namespace DiepMultiplayer
 
         private void Update()
         {
+            if (IsDancingLineMode) return;
+
+            if (isLocalSpectating)
+            {
+                HandleSpectateUpdate();
+            }
+
             if (!IsBombTagMode || bombTagMatchEnded) return;
 
             if (bombRoundRunning)
@@ -131,8 +235,19 @@ namespace DiepMultiplayer
                 bombTimer = Mathf.Max(0f, bombTimer - Time.deltaTime);
                 UpdateBombTagHUD();
 
+                CheckBombTagProximityTransfers();
+
                 if (!PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient)
                 {
+                    // Failsafe: jika pembawa bom tiba-tiba hilang/disconnect/mati tanpa ledakan resmi, langsung lempar bom ke target hidup lain
+                    TankBase currentHolder = GetBombHolderTank();
+                    if (currentHolder == null || !currentHolder.gameObject.activeInHierarchy || currentHolder.currentHealth <= 0)
+                    {
+                        bombRoundRunning = false;
+                        AssignNextBombOrEndMatch();
+                        return;
+                    }
+
                     timerSyncAccumulator += Time.deltaTime;
                     if (timerSyncAccumulator >= 1.0f && bombTimer > 0.2f)
                     {
@@ -150,6 +265,11 @@ namespace DiepMultiplayer
                         ExplodeCurrentBombHolder();
                     }
                 }
+            }
+            else if ((!PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient) && initialBombAssigned && !bombExplosionPending)
+            {
+                // Failsafe pemulihan otomatis apabila ronde sempat kosong sebelum pembawa baru ditunjuk
+                AssignNextBombOrEndMatch();
             }
         }
 
@@ -221,7 +341,7 @@ namespace DiepMultiplayer
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {
-            Debug.Log($"Player {otherPlayer.NickName} keluar room. Master Client menggantikannya dengan bot baru.");
+            Debug.Log($"Player {otherPlayer.NickName} keluar room.");
 
             if (PhotonNetwork.IsMasterClient && !IsBombTagMode)
             {
@@ -232,13 +352,33 @@ namespace DiepMultiplayer
             {
                 if (!bombHolderIsBot && bombHolderActorNumber == otherPlayer.ActorNumber)
                 {
-                    StartCoroutine(BeginBombTagAfterSpawnDelay(0.5f));
+                    bombRoundRunning = false;
+                    bombExplosionPending = false;
+                    StartCoroutine(BeginBombTagAfterSpawnDelay(0.2f));
                 }
+            }
+
+            if (isLocalSpectating)
+            {
+                EnsureValidSpectateTarget();
             }
 
             if (LeaderboardManager.Instance != null)
             {
                 LeaderboardManager.Instance.RefreshLeaderboard();
+            }
+        }
+
+        public override void OnMasterClientSwitched(Player newMasterClient)
+        {
+            if (IsBombTagMode && !bombTagMatchEnded && PhotonNetwork.IsMasterClient)
+            {
+                TankBase holder = GetBombHolderTank();
+                if (!bombRoundRunning || holder == null || !holder.gameObject.activeInHierarchy || holder.currentHealth <= 0)
+                {
+                    bombExplosionPending = false;
+                    AssignNextBombOrEndMatch();
+                }
             }
         }
 
@@ -249,11 +389,12 @@ namespace DiepMultiplayer
             yield return new WaitForSeconds(delay);
             if (!bombTagMatchEnded)
             {
+                bombExplosionPending = false;
                 AssignRandomBombHolder(bombRoundDuration);
             }
         }
 
-        private List<TankBase> GetLivingCombatants()
+        public List<TankBase> GetLivingCombatants()
         {
             TankBase[] all = FindObjectsByType<TankBase>(FindObjectsSortMode.None);
             List<TankBase> living = new List<TankBase>();
@@ -295,45 +436,106 @@ namespace DiepMultiplayer
                 return;
             }
 
+            initialBombAssigned = true;
             TankBase chosen = living[Random.Range(0, living.Count)];
             BroadcastBombHolder(chosen.actorNumber, chosen.isBot, chosen.tankName, duration, false);
         }
 
-        public void TryHandleBombTagTouch(TankBase a, TankBase b)
+        private void AssignNextBombOrEndMatch()
+        {
+            if (bombTagMatchEnded) return;
+            if (PhotonNetwork.IsConnected && !PhotonNetwork.IsMasterClient) return;
+
+            List<TankBase> living = GetLivingCombatants();
+            if (living.Count <= 1)
+            {
+                AnnounceWinnerFromLiving(living);
+            }
+            else
+            {
+                AssignRandomBombHolder(bombRoundDuration);
+            }
+        }
+
+        private void CheckBombTagProximityTransfers()
         {
             if (!IsBombTagMode || bombTagMatchEnded || !bombRoundRunning || bombExplosionPending) return;
-            if (a == null || b == null || a == b) return;
             if (Time.time - lastBombTransferTime < BombTagCooldown) return;
+
+            TankBase holder = GetBombHolderTank();
+            if (holder == null || !holder.gameObject.activeInHierarchy || holder.currentHealth <= 0) return;
+
+            // Only evaluate proximity when this peer is authoritative over the holder or is MasterClient
+            bool isMaster = !PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient;
+            bool isLocalHolder = (localPlayerTank != null && holder == localPlayerTank);
+            if (!isMaster && !isLocalHolder) return;
+
+            List<TankBase> living = GetLivingCombatants();
+            Vector3 hPos = holder.transform.position;
+            const float touchRadiusSq = 2.55f * 2.55f;
+
+            for (int i = 0; i < living.Count; i++)
+            {
+                TankBase candidate = living[i];
+                if (candidate == null || candidate == holder) continue;
+                Vector3 cPos = candidate.transform.position;
+                float dx = hPos.x - cPos.x;
+                float dz = hPos.z - cPos.z;
+                if (dx * dx + dz * dz <= touchRadiusSq)
+                {
+                    if (TryHandleBombTagTouch(holder, candidate))
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        public bool TryHandleBombTagTouch(TankBase a, TankBase b)
+        {
+            if (!IsBombTagMode || bombTagMatchEnded || !bombRoundRunning || bombExplosionPending) return false;
+            if (a == null || b == null || a == b) return false;
+            if (a.currentHealth <= 0 || b.currentHealth <= 0 || !a.gameObject.activeInHierarchy || !b.gameObject.activeInHierarchy) return false;
+            if (Time.time - lastBombTransferTime < BombTagCooldown) return false;
+
+            // Match either local .hasBomb flag OR GameManager's authoritative bombHolder identity
+            bool aIsHolder = a.hasBomb || (a.actorNumber == bombHolderActorNumber && a.isBot == bombHolderIsBot);
+            bool bIsHolder = b.hasBomb || (b.actorNumber == bombHolderActorNumber && b.isBot == bombHolderIsBot);
 
             TankBase holder = null;
             TankBase target = null;
 
-            if (a.hasBomb && !b.hasBomb)
+            if (aIsHolder && !bIsHolder)
             {
                 holder = a;
                 target = b;
             }
-            else if (b.hasBomb && !a.hasBomb)
+            else if (bIsHolder && !aIsHolder)
             {
                 holder = b;
                 target = a;
             }
             else
             {
-                return;
+                return false;
             }
 
             if (target.isShieldActive)
             {
-                lastBombTransferTime = Time.time;
-                if (SoundManager.Instance != null)
+                if (Time.time - lastShieldBlockSfxTime >= 0.45f)
                 {
-                    SoundManager.Instance.PlayShieldBlock(target.transform.position);
+                    lastShieldBlockSfxTime = Time.time;
+                    if (SoundManager.Instance != null)
+                    {
+                        SoundManager.Instance.PlayShieldBlock(target.transform.position);
+                    }
+                    holder.PushAwayFromContact(target.transform.position);
                 }
-                return;
+                return false;
             }
 
             lastBombTransferTime = Time.time;
+            holder.PushAwayFromContact(target.transform.position);
 
             if (!PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient)
             {
@@ -344,13 +546,16 @@ namespace DiepMultiplayer
             {
                 photonView.RPC(nameof(RPC_RequestBombTransfer), RpcTarget.MasterClient, target.actorNumber, target.isBot);
             }
+            return true;
         }
 
         [PunRPC]
-        public void RPC_RequestBombTransfer(int targetActor, bool targetIsBot)
+        public void RPC_RequestBombTransfer(int targetActor, bool targetIsBot, PhotonMessageInfo info)
         {
             if (!PhotonNetwork.IsMasterClient || !IsBombTagMode || bombTagMatchEnded || bombExplosionPending) return;
             if (Time.time - lastBombTransferTime < BombTagCooldown) return;
+            if (bombHolderIsBot) return;
+            if (info.Sender != null && info.Sender.ActorNumber != bombHolderActorNumber) return;
 
             TankBase target = FindTankByIdentity(targetActor, targetIsBot);
             if (target == null || !target.gameObject.activeInHierarchy || target.currentHealth <= 0) return;
@@ -376,6 +581,8 @@ namespace DiepMultiplayer
         [PunRPC]
         public void RPC_SetBombHolder(int actorNum, bool isBotFlag, string holderName, float timerVal, bool isTagTransfer)
         {
+            TankBase prevHolder = (isTagTransfer && bombHolderActorNumber != -1) ? GetBombHolderTank() : null;
+
             bombHolderActorNumber = actorNum;
             bombHolderIsBot = isBotFlag;
             bombHolderName = holderName;
@@ -392,12 +599,23 @@ namespace DiepMultiplayer
                 t.SetBombActive(isHolder);
             }
 
-            if (isTagTransfer && SoundManager.Instance != null)
+            if (isTagTransfer)
             {
                 TankBase holder = FindTankByIdentity(actorNum, isBotFlag);
                 if (holder != null)
                 {
-                    SoundManager.Instance.PlayHit(holder.transform.position);
+                    if (prevHolder != null && prevHolder != holder)
+                    {
+                        prevHolder.PushAwayFromContact(holder.transform.position);
+                    }
+                    if (holder is BotController botCtrl)
+                    {
+                        botCtrl.NotifyReceivedBombCooldown(0.75f);
+                    }
+                    if (SoundManager.Instance != null)
+                    {
+                        SoundManager.Instance.PlayHit(holder.transform.position);
+                    }
                 }
             }
 
@@ -416,15 +634,20 @@ namespace DiepMultiplayer
 
         private void ExplodeCurrentBombHolder()
         {
+            int victimActor = bombHolderActorNumber;
+            bool victimIsBot = bombHolderIsBot;
+
             if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom && photonView != null && photonView.ViewID > 0)
             {
-                photonView.RPC(nameof(RPC_ExplodeBombHolder), RpcTarget.All, bombHolderActorNumber, bombHolderIsBot);
+                photonView.RPC(nameof(RPC_ExplodeBombHolder), RpcTarget.All, victimActor, victimIsBot);
             }
             else
             {
-                RPC_ExplodeBombHolder(bombHolderActorNumber, bombHolderIsBot);
+                RPC_ExplodeBombHolder(victimActor, victimIsBot);
             }
-            StartCoroutine(AdvanceBombTagAfterExplosion());
+
+            // Segera pilih pembawa bom acak berikutnya (player/bot) atau umumkan pemenang jika tinggal 1
+            AssignNextBombOrEndMatch();
         }
 
         [PunRPC]
@@ -460,25 +683,15 @@ namespace DiepMultiplayer
                 }
             }
 
+            if (isLocalSpectating)
+            {
+                EnsureValidSpectateTarget();
+            }
+
             UpdateBombTagHUD();
             if (LeaderboardManager.Instance != null)
             {
                 LeaderboardManager.Instance.RefreshLeaderboard();
-            }
-        }
-
-        private IEnumerator AdvanceBombTagAfterExplosion()
-        {
-            yield return new WaitForSeconds(1.8f);
-
-            List<TankBase> living = GetLivingCombatants();
-            if (living.Count <= 1)
-            {
-                AnnounceWinnerFromLiving(living);
-            }
-            else
-            {
-                AssignRandomBombHolder(bombRoundDuration);
             }
         }
 
@@ -502,8 +715,11 @@ namespace DiepMultiplayer
         {
             bombTagMatchEnded = true;
             bombRoundRunning = false;
+            bombExplosionPending = false;
             bombHolderActorNumber = -1;
             bombTimer = 0f;
+
+            StopSpectating();
 
             TankBase[] all = FindObjectsByType<TankBase>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (var t in all)
@@ -532,15 +748,166 @@ namespace DiepMultiplayer
         public void OnLocalPlayerEliminatedInBombTag(string reason)
         {
             if (bombTagMatchEnded) return;
-            int survivors = GetLivingCombatants().Count;
+            List<TankBase> living = GetLivingCombatants();
+            if (living.Count <= 1) return; // Pertandingan segera selesai dan menampilkan panel pemenang
+
+            // Arahkan kamera langsung ke survivor arena sambil memunculkan modal tereliminasi + tombol Spectate
+            StartSpectatingInternal(false);
+
             if (gameOverUI != null)
             {
-                gameOverUI.ShowBombTagEliminated(reason, survivors);
+                gameOverUI.ShowBombTagEliminated(reason, living.Count);
+            }
+        }
+
+        // ==================== SPECTATOR SYSTEM (BOMB TAG) ====================
+
+        public void StartSpectating()
+        {
+            StartSpectatingInternal(true);
+        }
+
+        private void StartSpectatingInternal(bool showHudBar)
+        {
+            if (!IsBombTagMode || bombTagMatchEnded) return;
+            List<TankBase> living = GetLivingCombatants();
+            if (living.Count == 0) return;
+
+            isLocalSpectating = true;
+
+            // Prioritaskan target pembawa bom jika sedang hidup agar mudah dipantau
+            int preferredIdx = 0;
+            TankBase holder = GetBombHolderTank();
+            if (holder != null)
+            {
+                int found = living.IndexOf(holder);
+                if (found >= 0) preferredIdx = found;
+            }
+
+            spectateTargetIndex = preferredIdx;
+            ApplySpectateTarget(living[spectateTargetIndex], true);
+
+            if (gameOverUI != null)
+            {
+                gameOverUI.SetSpectateHudVisible(showHudBar);
+            }
+        }
+
+        public void StopSpectating()
+        {
+            isLocalSpectating = false;
+            currentSpectateTank = null;
+
+            CameraFollow camFollow = FindFirstObjectByType<CameraFollow>();
+            if (camFollow != null)
+            {
+                camFollow.StopSpectating();
+            }
+
+            if (gameOverUI != null)
+            {
+                gameOverUI.SetSpectateHudVisible(false);
+            }
+        }
+
+        public void CycleSpectateTarget(int delta)
+        {
+            if (!isLocalSpectating) return;
+            if (SoundManager.Instance != null)
+            {
+                SoundManager.Instance.PlayButtonClick();
+            }
+            List<TankBase> living = GetLivingCombatants();
+            if (living.Count == 0)
+            {
+                StopSpectating();
+                return;
+            }
+
+            spectateTargetIndex = ((spectateTargetIndex + delta) % living.Count + living.Count) % living.Count;
+            ApplySpectateTarget(living[spectateTargetIndex], false);
+        }
+
+        public void EnsureValidSpectateTarget()
+        {
+            if (!isLocalSpectating || bombTagMatchEnded) return;
+
+            if (currentSpectateTank != null && currentSpectateTank.gameObject.activeInHierarchy && currentSpectateTank.currentHealth > 0)
+            {
+                RefreshSpectateHUDLabel();
+                return;
+            }
+
+            List<TankBase> living = GetLivingCombatants();
+            if (living.Count == 0)
+            {
+                currentSpectateTank = null;
+                return;
+            }
+
+            spectateTargetIndex = Mathf.Clamp(spectateTargetIndex, 0, living.Count - 1);
+            ApplySpectateTarget(living[spectateTargetIndex], false);
+        }
+
+        private void ApplySpectateTarget(TankBase targetTank, bool snap)
+        {
+            currentSpectateTank = targetTank;
+            CameraFollow camFollow = FindFirstObjectByType<CameraFollow>();
+            if (camFollow != null && targetTank != null)
+            {
+                camFollow.SetSpectateTarget(targetTank.transform, snap);
+            }
+            RefreshSpectateHUDLabel();
+        }
+
+        private void RefreshSpectateHUDLabel()
+        {
+            if (!isLocalSpectating || gameOverUI == null) return;
+            List<TankBase> living = GetLivingCombatants();
+            string targetLabel = currentSpectateTank != null ? currentSpectateTank.tankName : "--";
+            bool targetHoldsBomb = currentSpectateTank != null && currentSpectateTank.hasBomb;
+            gameOverUI.UpdateSpectateTarget(targetLabel, targetHoldsBomb, living.Count);
+        }
+
+        private void HandleSpectateUpdate()
+        {
+            EnsureValidSpectateTarget();
+            RefreshSpectateHUDLabel();
+
+            if (hudAmmoText != null && IsBombTagMode)
+            {
+                int survivors = GetLivingCombatants().Count;
+                string watchName = currentSpectateTank != null ? currentSpectateTank.tankName : "--";
+                hudAmmoText.text = $"SURVIVOR: {survivors}  |  WATCH: {watchName}";
+            }
+
+            if (Keyboard.current == null || gameOverUI == null) return;
+
+            bool modalOpen = (gameOverUI.panel != null && gameOverUI.panel.activeSelf);
+            bool optionsOpen = (OptionsPanelUI.Instance != null && OptionsPanelUI.Instance.optionsBackdrop != null && OptionsPanelUI.Instance.optionsBackdrop.activeSelf);
+            if (optionsOpen) return;
+
+            if (!modalOpen)
+            {
+                if (Keyboard.current.aKey.wasPressedThisFrame || Keyboard.current.leftArrowKey.wasPressedThisFrame)
+                {
+                    CycleSpectateTarget(-1);
+                }
+                else if (Keyboard.current.dKey.wasPressedThisFrame || Keyboard.current.rightArrowKey.wasPressedThisFrame)
+                {
+                    CycleSpectateTarget(1);
+                }
+                else if (Keyboard.current.escapeKey.wasPressedThisFrame)
+                {
+                    gameOverUI.ReopenEliminatedModalFromSpectate(GetLivingCombatants().Count);
+                }
             }
         }
 
         public void RequestRestartBombTagMatch()
         {
+            // Hanya MasterClient/Offline dan hanya setelah ronde selesai (pemenang ditemukan)
+            if (!bombTagMatchEnded) return;
             if (!PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient)
             {
                 if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom && photonView != null && photonView.ViewID > 0)
@@ -558,9 +925,13 @@ namespace DiepMultiplayer
         public void RPC_RestartBombTagMatch()
         {
             StopAllCoroutines();
+            StopSpectating();
+
+            isBombTagResettingMatch = true;
             bombTagMatchEnded = false;
             bombRoundRunning = false;
             bombExplosionPending = false;
+            initialBombAssigned = false;
             bombHolderActorNumber = -1;
             bombTimer = bombRoundDuration;
 
@@ -569,10 +940,21 @@ namespace DiepMultiplayer
                 gameOverUI.Hide();
             }
 
+            // Aktifkan kembali seluruh kendaraan pemain dan bot di semua client saat ronde baru dimulai
+            TankBase[] allTanks = FindObjectsByType<TankBase>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var t in allTanks)
+            {
+                if (t == null) continue;
+                t.ClearAllTrails();
+                t.SetBombActive(false);
+                t.ResetPowerUps();
+                t.currentHealth = t.maxHealth;
+                t.gameObject.SetActive(true);
+            }
+
             if (localPlayerTank != null)
             {
-                Vector3 pos = GetRandomSpawnPosition();
-                localPlayerTank.RPC_RespawnPlayer(pos);
+                localPlayerTank.Respawn();
             }
 
             if (!PhotonNetwork.IsConnected || PhotonNetwork.IsMasterClient)
@@ -585,6 +967,8 @@ namespace DiepMultiplayer
 
                 StartCoroutine(BeginBombTagAfterSpawnDelay(1.0f));
             }
+
+            isBombTagResettingMatch = false;
         }
 
         private void UpdateBombTagHUD()
@@ -806,9 +1190,26 @@ namespace DiepMultiplayer
 
         public void RespawnLocalPlayer()
         {
+            if (IsBombTagMode || IsDancingLineMode) return;
             if (localPlayerTank != null)
             {
                 localPlayerTank.Respawn();
+            }
+        }
+
+        public void RequestRestartDancingLineMatch()
+        {
+            if (!IsDancingLineMode) return;
+
+            if (!PhotonNetwork.IsConnected || !PhotonNetwork.InRoom)
+            {
+                SceneManager.LoadScene("GameScene");
+                return;
+            }
+
+            if (PhotonNetwork.IsMasterClient)
+            {
+                PhotonNetwork.LoadLevel("GameScene");
             }
         }
 
@@ -831,7 +1232,7 @@ namespace DiepMultiplayer
 
         public Vector3 GetRandomSpawnPosition()
         {
-            float safeRadius = Mathf.Min(spawnAreaRadius, 56f);
+            float safeRadius = Mathf.Min(spawnAreaRadius, Mathf.Max(14f, currentArenaBoundLimit - 5f));
             TronTrailSegment[] segs = FindObjectsByType<TronTrailSegment>(FindObjectsSortMode.None);
 
             for (int attempt = 0; attempt < 15; attempt++)

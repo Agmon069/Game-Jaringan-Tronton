@@ -51,6 +51,7 @@ namespace DiepMultiplayer
 
         private HashSet<int> hookedButtons = new HashSet<int>();
         private float lastShootSoundTime = 0f;
+        private float lastButtonClickTime = -10f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoInitialize()
@@ -188,19 +189,82 @@ namespace DiepMultiplayer
 
         private void LoadOrGenerateClips()
         {
-            bgmLobbyClip = LoadClipOrFallback("Audio/BGM_Lobby", GenerateLobbyBgmFallback);
-            bgmGameClip = LoadClipOrFallback("Audio/BGM_Game", GenerateGameBgmFallback);
-            buttonClickClip = LoadClipOrFallback("Audio/SFX_ButtonClick", () => GenerateToneClip("Click", 950f, 500f, 0.07f, 0.6f));
+            GameAudioConfig audioConfig = Resources.Load<GameAudioConfig>("GameAudioConfig");
+
+#if UNITY_EDITOR
+            AudioClip editorMainMenu = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Game Audio/bgm main menu.mp3");
+            AudioClip editorInGame = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Game Audio/bgm ingame.ogg");
+            AudioClip editorClick = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Game Audio/any click choice.mp3");
+            AudioClip editorCrash = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Game Audio/crash tabrakan.ogg");
+            AudioClip editorPowerUp = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Game Audio/pick item_power up.wav");
+#else
+            AudioClip editorMainMenu = null;
+            AudioClip editorInGame = null;
+            AudioClip editorClick = null;
+            AudioClip editorCrash = null;
+            AudioClip editorPowerUp = null;
+#endif
+
+            bgmLobbyClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.bgmMainMenu : null,
+                editorMainMenu,
+                "Audio/BGM_Lobby",
+                GenerateLobbyBgmFallback
+            );
+            bgmGameClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.bgmInGame : null,
+                editorInGame,
+                "Audio/BGM_Game",
+                GenerateGameBgmFallback
+            );
+            buttonClickClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.uiClickChoice : null,
+                editorClick,
+                "Audio/SFX_ButtonClick",
+                () => GenerateToneClip("Click", 950f, 500f, 0.07f, 0.6f)
+            );
             joinRoomClip = LoadClipOrFallback("Audio/SFX_JoinRoom", () => GenerateToneClip("JoinRoom", 523f, 659f, 0.3f, 0.5f));
             shootClip = LoadClipOrFallback("Audio/SFX_Shoot", () => GenerateToneClip("Shoot", 420f, 95f, 0.13f, 0.65f, true));
             shootBigClip = LoadClipOrFallback("Audio/SFX_ShootBig", () => GenerateToneClip("ShootBig", 220f, 55f, 0.26f, 0.85f, true));
-            ammoPickupClip = LoadClipOrFallback("Audio/SFX_AmmoPickup", () => GenerateToneClip("AmmoPickup", 880f, 1175f, 0.14f, 0.55f));
-            powerUpClip = LoadClipOrFallback("Audio/SFX_PowerUp", () => GenerateArpeggioClip("PowerUp", new float[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.4f));
-            healClip = LoadClipOrFallback("Audio/SFX_Heal", () => GenerateArpeggioClip("Heal", new float[] { 587.33f, 739.99f, 880f, 1174.66f }, 0.42f));
+            ammoPickupClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.powerUpPickup : null,
+                editorPowerUp,
+                "Audio/SFX_AmmoPickup",
+                () => GenerateToneClip("AmmoPickup", 880f, 1175f, 0.14f, 0.55f)
+            );
+            powerUpClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.powerUpPickup : null,
+                editorPowerUp,
+                "Audio/SFX_PowerUp",
+                () => GenerateArpeggioClip("PowerUp", new float[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.4f)
+            );
+            healClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.powerUpPickup : null,
+                editorPowerUp,
+                "Audio/SFX_Heal",
+                () => GenerateArpeggioClip("Heal", new float[] { 587.33f, 739.99f, 880f, 1174.66f }, 0.42f)
+            );
             shieldClip = LoadClipOrFallback("Audio/SFX_Shield", () => GenerateToneClip("Shield", 620f, 740f, 0.3f, 0.55f));
-            hitClip = LoadClipOrFallback("Audio/SFX_Hit", () => GenerateToneClip("Hit", 180f, 70f, 0.09f, 0.65f, true));
-            explosionClip = LoadClipOrFallback("Audio/SFX_Explosion", () => GenerateToneClip("Explosion", 110f, 30f, 0.5f, 0.85f, true));
+            hitClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.crashCollision : null,
+                editorCrash,
+                "Audio/SFX_Hit",
+                () => GenerateToneClip("Hit", 180f, 70f, 0.09f, 0.65f, true)
+            );
+            explosionClip = LoadPreferredClip(
+                audioConfig != null ? audioConfig.crashCollision : null,
+                editorCrash,
+                "Audio/SFX_Explosion",
+                () => GenerateToneClip("Explosion", 110f, 30f, 0.5f, 0.85f, true)
+            );
             gameOverClip = LoadClipOrFallback("Audio/SFX_GameOver", () => GenerateArpeggioClip("GameOver", new float[] { 392f, 370f, 349.2f, 329.6f }, 0.8f));
+        }
+
+        private AudioClip LoadPreferredClip(AudioClip configClip, AudioClip editorClip, string resourcePath, System.Func<AudioClip> fallbackGenerator)
+        {
+            if (configClip != null) return configClip;
+            if (editorClip != null) return editorClip;
+            return LoadClipOrFallback(resourcePath, fallbackGenerator);
         }
 
         private AudioClip LoadClipOrFallback(string resourcePath, System.Func<AudioClip> fallbackGenerator)
@@ -236,7 +300,15 @@ namespace DiepMultiplayer
         {
             if (bgmSource == null) return;
 
-            AudioClip targetBgm = sceneName.Contains("Game") ? bgmGameClip : bgmLobbyClip;
+            bool isGameScene = sceneName.Contains("Game");
+            if (isGameScene && ShouldSuppressDefaultGameBgm())
+            {
+                bgmSource.Stop();
+                bgmSource.clip = null;
+                return;
+            }
+
+            AudioClip targetBgm = isGameScene ? bgmGameClip : bgmLobbyClip;
             if (targetBgm != null && bgmSource.clip != targetBgm)
             {
                 bgmSource.clip = targetBgm;
@@ -250,13 +322,29 @@ namespace DiepMultiplayer
             }
         }
 
+        private bool ShouldSuppressDefaultGameBgm()
+        {
+            if (GameManager.IsDancingLineMode) return true;
+            if (Photon.Pun.PhotonNetwork.IsConnected && Photon.Pun.PhotonNetwork.InRoom &&
+                Photon.Pun.PhotonNetwork.CurrentRoom != null &&
+                Photon.Pun.PhotonNetwork.CurrentRoom.CustomProperties != null &&
+                Photon.Pun.PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue("GameMode", out object gmVal))
+            {
+                return (int)gmVal == (int)GameModeType.DancingLine;
+            }
+            return PlayerPrefs.GetInt("Tron_SelectedGameMode", 0) == (int)GameModeType.DancingLine;
+        }
+
         // ==================== PUBLIC SFX API ====================
 
         public void PlayButtonClick()
         {
+            if (isMuted) return;
+            if (Time.unscaledTime - lastButtonClickTime < 0.06f) return;
             if (sfxSource != null && buttonClickClip != null)
             {
-                sfxSource.PlayOneShot(buttonClickClip, sfxVolume * 0.85f);
+                lastButtonClickTime = Time.unscaledTime;
+                sfxSource.PlayOneShot(buttonClickClip, sfxVolume * 0.9f);
             }
         }
 
@@ -311,16 +399,12 @@ namespace DiepMultiplayer
 
         public void PlayPowerUp(PowerUpType type, Vector3 worldPos, bool isLocalPlayer = true)
         {
-            if (sfxSource == null) return;
+            if (isMuted || sfxSource == null) return;
 
             float atten = isLocalPlayer ? 1.0f : GetDistanceAttenuation(worldPos, 30f) * 0.5f;
             if (atten <= 0.02f) return;
 
             AudioClip clip = powerUpClip;
-            if (type == PowerUpType.EMP) clip = shootBigClip != null ? shootBigClip : healClip;
-            else if (type == PowerUpType.Shield) clip = shieldClip;
-            else if (type == PowerUpType.TrailBoost) clip = healClip;
-
             if (clip != null)
             {
                 sfxSource.PlayOneShot(clip, sfxVolume * 0.95f * atten);
@@ -329,17 +413,17 @@ namespace DiepMultiplayer
 
         public void PlayHit(Vector3 worldPos)
         {
-            if (sfxSource == null || hitClip == null) return;
+            if (isMuted || sfxSource == null || hitClip == null) return;
 
             float atten = GetDistanceAttenuation(worldPos, 32f);
             if (atten <= 0.02f) return;
 
-            sfxSource.PlayOneShot(hitClip, sfxVolume * 0.75f * atten);
+            sfxSource.PlayOneShot(hitClip, sfxVolume * 0.82f * atten);
         }
 
         public void PlayShieldBlock(Vector3 worldPos)
         {
-            if (sfxSource == null || shieldClip == null) return;
+            if (isMuted || sfxSource == null || shieldClip == null) return;
 
             float atten = GetDistanceAttenuation(worldPos, 32f);
             if (atten <= 0.02f) return;
@@ -349,7 +433,7 @@ namespace DiepMultiplayer
 
         public void PlayExplosion(Vector3 worldPos)
         {
-            if (sfxSource == null || explosionClip == null) return;
+            if (isMuted || sfxSource == null || explosionClip == null) return;
 
             float atten = Mathf.Max(0.35f, GetDistanceAttenuation(worldPos, 45f));
             sfxSource.PlayOneShot(explosionClip, sfxVolume * atten);
@@ -357,7 +441,7 @@ namespace DiepMultiplayer
 
         public void PlayGameOver()
         {
-            if (sfxSource != null && gameOverClip != null)
+            if (!isMuted && sfxSource != null && gameOverClip != null)
             {
                 sfxSource.PlayOneShot(gameOverClip, sfxVolume);
             }
@@ -365,7 +449,9 @@ namespace DiepMultiplayer
 
         private float GetDistanceAttenuation(Vector3 worldPos, float maxDist)
         {
-            if (GameManager.Instance != null && GameManager.Instance.localPlayerTank != null)
+            if (GameManager.Instance != null
+                && GameManager.Instance.localPlayerTank != null
+                && GameManager.Instance.localPlayerTank.gameObject.activeInHierarchy)
             {
                 float d = Vector3.Distance(GameManager.Instance.localPlayerTank.transform.position, worldPos);
                 return Mathf.Clamp01(1f - (d / maxDist));
@@ -382,7 +468,7 @@ namespace DiepMultiplayer
 
         private void PlayPitchShiftedOneShot(AudioClip clip, float volume, float pitch)
         {
-            if (clip == null) return;
+            if (isMuted || clip == null) return;
             GameObject tempGO = new GameObject("TempSFX");
             AudioSource aSource = tempGO.AddComponent<AudioSource>();
             aSource.clip = clip;

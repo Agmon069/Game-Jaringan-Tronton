@@ -39,7 +39,35 @@ namespace DiepMultiplayer
         public Button fullscreenButton;
         public TMP_Text fullscreenButtonText;
 
+        private const string PrefFullscreenKey = "Tron_Fullscreen";
+        private const string PrefWindowWidthKey = "Tron_WindowWidth";
+        private const string PrefWindowHeightKey = "Tron_WindowHeight";
+
         private bool listenersBound = false;
+        private bool isFullscreenTarget = true;
+        private int lastTrackedWindowW = 0;
+        private int lastTrackedWindowH = 0;
+        private float pendingWindowSaveTimer = -1f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void RestoreDisplaySettingsOnBoot()
+        {
+            if (Application.isEditor) return;
+            if (!PlayerPrefs.HasKey(PrefFullscreenKey)) return;
+
+            bool wantFullscreen = PlayerPrefs.GetInt(PrefFullscreenKey, 1) == 1;
+            if (wantFullscreen)
+            {
+                int nativeW = Display.main.systemWidth > 0 ? Display.main.systemWidth : Screen.currentResolution.width;
+                int nativeH = Display.main.systemHeight > 0 ? Display.main.systemHeight : Screen.currentResolution.height;
+                Screen.SetResolution(nativeW, nativeH, FullScreenMode.FullScreenWindow);
+            }
+            else
+            {
+                GetSavedOrDefaultWindowSize(out int winW, out int winH);
+                Screen.SetResolution(winW, winH, FullScreenMode.Windowed);
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoInitialize()
@@ -76,9 +104,49 @@ namespace DiepMultiplayer
 
         private void Start()
         {
+            if (PlayerPrefs.HasKey(PrefFullscreenKey))
+            {
+                isFullscreenTarget = (PlayerPrefs.GetInt(PrefFullscreenKey, 1) == 1);
+            }
+            else
+            {
+                isFullscreenTarget = Screen.fullScreen || Screen.fullScreenMode != FullScreenMode.Windowed;
+            }
+
+            lastTrackedWindowW = Screen.width;
+            lastTrackedWindowH = Screen.height;
+
             RefreshSceneMode(SceneManager.GetActiveScene().name);
             SyncUIFromSettings();
             CloseOptions();
+        }
+
+        private void Update()
+        {
+            if (Application.isEditor || isFullscreenTarget || Screen.fullScreenMode != FullScreenMode.Windowed)
+                return;
+
+            if (Screen.width != lastTrackedWindowW || Screen.height != lastTrackedWindowH)
+            {
+                lastTrackedWindowW = Screen.width;
+                lastTrackedWindowH = Screen.height;
+                pendingWindowSaveTimer = 0.35f;
+            }
+
+            if (pendingWindowSaveTimer > 0f)
+            {
+                pendingWindowSaveTimer -= Time.unscaledDeltaTime;
+                if (pendingWindowSaveTimer <= 0f)
+                {
+                    pendingWindowSaveTimer = -1f;
+                    if (lastTrackedWindowW >= 400 && lastTrackedWindowH >= 300)
+                    {
+                        PlayerPrefs.SetInt(PrefWindowWidthKey, lastTrackedWindowW);
+                        PlayerPrefs.SetInt(PrefWindowHeightKey, lastTrackedWindowH);
+                        PlayerPrefs.Save();
+                    }
+                }
+            }
         }
 
         private void OnDestroy()
@@ -240,15 +308,66 @@ namespace DiepMultiplayer
 
         private void OnFullscreenToggled()
         {
-            Screen.fullScreen = !Screen.fullScreen;
+            isFullscreenTarget = !isFullscreenTarget;
+
+            if (isFullscreenTarget)
+            {
+                if (!Application.isEditor && Screen.fullScreenMode == FullScreenMode.Windowed && Screen.width >= 400 && Screen.height >= 300)
+                {
+                    PlayerPrefs.SetInt(PrefWindowWidthKey, Screen.width);
+                    PlayerPrefs.SetInt(PrefWindowHeightKey, Screen.height);
+                }
+
+                int nativeW = Display.main.systemWidth > 0 ? Display.main.systemWidth : Screen.currentResolution.width;
+                int nativeH = Display.main.systemHeight > 0 ? Display.main.systemHeight : Screen.currentResolution.height;
+                Screen.SetResolution(nativeW, nativeH, FullScreenMode.FullScreenWindow);
+                Screen.fullScreen = true;
+                PlayerPrefs.SetInt(PrefFullscreenKey, 1);
+            }
+            else
+            {
+                GetSavedOrDefaultWindowSize(out int winW, out int winH);
+                Screen.fullScreen = false;
+                Screen.SetResolution(winW, winH, FullScreenMode.Windowed);
+                lastTrackedWindowW = winW;
+                lastTrackedWindowH = winH;
+                PlayerPrefs.SetInt(PrefFullscreenKey, 0);
+            }
+
+            PlayerPrefs.Save();
+
             if (SoundManager.Instance != null)
             {
                 SoundManager.Instance.PlayButtonClick();
             }
+
             float bgm = bgmSlider != null ? bgmSlider.value : 0.45f;
             float sfx = sfxSlider != null ? sfxSlider.value : 0.8f;
             bool muted = SoundManager.Instance != null && SoundManager.Instance.isMuted;
             UpdateValueLabels(bgm, sfx, muted);
+        }
+
+        private static void GetSavedOrDefaultWindowSize(out int width, out int height)
+        {
+            int sysW = Display.main.systemWidth > 0 ? Display.main.systemWidth : 1920;
+            int sysH = Display.main.systemHeight > 0 ? Display.main.systemHeight : 1080;
+
+            int defaultW = Mathf.Clamp(Mathf.RoundToInt(sysW * 0.78f), 800, 1600);
+            int defaultH = Mathf.Clamp(Mathf.RoundToInt(defaultW * 9f / 16f), 450, Mathf.Max(540, sysH - 120));
+
+            int savedW = PlayerPrefs.GetInt(PrefWindowWidthKey, 0);
+            int savedH = PlayerPrefs.GetInt(PrefWindowHeightKey, 0);
+
+            if (savedW >= 640 && savedH >= 420 && savedW < sysW - 40 && savedH < sysH - 40)
+            {
+                width = savedW;
+                height = savedH;
+            }
+            else
+            {
+                width = defaultW;
+                height = defaultH;
+            }
         }
 
         private void UpdateValueLabels(float bgm, float sfx, bool muted)
@@ -271,7 +390,7 @@ namespace DiepMultiplayer
 
             if (fullscreenButtonText != null)
             {
-                fullscreenButtonText.text = Screen.fullScreen ? "LAYAR: FULLSCREEN" : "LAYAR: WINDOWED";
+                fullscreenButtonText.text = isFullscreenTarget ? "LAYAR: FULLSCREEN" : "LAYAR: WINDOWED";
                 fullscreenButtonText.color = Color.white;
             }
         }

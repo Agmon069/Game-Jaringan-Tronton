@@ -583,7 +583,7 @@ namespace DiepMultiplayer.Editor
             GameObject bombAsset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/3D/Bomb.fbx");
             GameObject bombContainer = new GameObject("OverheadBomb");
             bombContainer.transform.SetParent(root.transform, false);
-            bombContainer.transform.localPosition = new Vector3(0f, 2.15f, 0f);
+            bombContainer.transform.localPosition = new Vector3(0f, 2.30f, 0f);
             bombContainer.transform.localRotation = Quaternion.identity;
             bombContainer.transform.localScale = Vector3.one;
 
@@ -611,9 +611,20 @@ namespace DiepMultiplayer.Editor
                     bombInst.transform.localScale *= scaleFactor;
                     if (TryCalculateCarMeshBounds(bombInst, out Bounds scaledBounds))
                     {
-                        bombInst.transform.position += -scaledBounds.center;
+                        // Pusatkan relatif terhadap bombContainer, bukan world origin (0,0,0), agar tidak tenggelam ke lantai.
+                        bombInst.transform.position += bombContainer.transform.position - scaledBounds.center;
                     }
                 }
+
+                // Tambah cahaya merah/oranye agar aset bomb 3D terlihat jelas di atas kepala saat gelap.
+                GameObject glowObj = new GameObject("BombDangerLight");
+                glowObj.transform.SetParent(bombContainer.transform, false);
+                glowObj.transform.localPosition = Vector3.zero;
+                Light dangerLight = glowObj.AddComponent<Light>();
+                dangerLight.type = LightType.Point;
+                dangerLight.color = new Color(1f, 0.25f, 0.08f, 1f);
+                dangerLight.range = 6.5f;
+                dangerLight.intensity = 4.2f;
             }
             else
             {
@@ -750,10 +761,15 @@ namespace DiepMultiplayer.Editor
             hudScaler.matchWidthOrHeight = 0.5f;
             canvasObj.AddComponent<GraphicRaycaster>();
 
-            SetupSceneUI(canvasObj, out GameManager gm);
+            SetupSceneUI(canvasObj, out GameManager gm, out DancingLineModeController dlCtrl);
             gm.spawnAreaRadius = 52f;
             gm.tronSkyboxMaterial = skyboxMat;
             gm.explosionVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/VFX/TronExplosion_Cyan.prefab");
+            if (dlCtrl != null)
+            {
+                dlCtrl.skyboxMaterial = skyboxMat;
+                dlCtrl.explosionVfxPrefab = gm.explosionVfxPrefab;
+            }
 
             // Place OptionsOverlayCanvas directly in GameScene Hierarchy (editable in Edit Mode, no Lobby button during gameplay)
             BuildOptionsOverlayCanvasObject(false);
@@ -785,12 +801,19 @@ namespace DiepMultiplayer.Editor
             wall.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
-        private static void SetupSceneUI(GameObject canvasObj, out GameManager gm)
+        private static void SetupSceneUI(GameObject canvasObj, out GameManager gm, out DancingLineModeController dlCtrl)
         {
             GameObject gmObj = new GameObject("GameManager");
             PhotonView gmPv = gmObj.AddComponent<PhotonView>();
+            gmPv.sceneViewId = 1;
             gmPv.ViewID = 1;
             gm = gmObj.AddComponent<GameManager>();
+
+            GameObject dlObj = new GameObject("DancingLineManager");
+            PhotonView dlPv = dlObj.AddComponent<PhotonView>();
+            dlPv.sceneViewId = 2;
+            dlPv.ViewID = 2;
+            dlCtrl = dlObj.AddComponent<DancingLineModeController>();
 
             GameObject lbObj = new GameObject("LeaderboardManager");
             LeaderboardManager lb = lbObj.AddComponent<LeaderboardManager>();
@@ -976,7 +999,256 @@ namespace DiepMultiplayer.Editor
             gm.hudPowerUpTimerSlider = puSlider;
             puPanel.SetActive(false);
 
+            BuildDancingLineHUDPanel(canvasObj, dlCtrl);
+
             SetupGameOverModal(canvasObj, gm);
+        }
+
+        private static void BuildDancingLineHUDPanel(GameObject canvasObj, DancingLineModeController dlCtrl)
+        {
+            Sprite pillSprite = LoadUISprite("Assets/UI/UI-cyber-panjang.png");
+
+            GameObject dlRoot = new GameObject("DancingLineHUDPanel", typeof(RectTransform));
+            dlRoot.transform.SetParent(canvasObj.transform, false);
+            RectTransform rootRt = dlRoot.GetComponent<RectTransform>();
+            rootRt.anchorMin = Vector2.zero;
+            rootRt.anchorMax = Vector2.one;
+            rootRt.offsetMin = Vector2.zero;
+            rootRt.offsetMax = Vector2.zero;
+
+            // Center Vertical Split Screen Divider
+            GameObject divider = new GameObject("SplitDivider", typeof(RectTransform));
+            divider.transform.SetParent(dlRoot.transform, false);
+            RectTransform divRt = divider.GetComponent<RectTransform>();
+            divRt.anchorMin = new Vector2(0.5f, 0f);
+            divRt.anchorMax = new Vector2(0.5f, 1f);
+            divRt.pivot = new Vector2(0.5f, 0.5f);
+            divRt.offsetMin = new Vector2(-3f, 0f);
+            divRt.offsetMax = new Vector2(3f, 0f);
+            Image divImg = divider.AddComponent<Image>();
+            divImg.color = new Color(0.22f, 0.92f, 1f, 0.85f);
+            divImg.raycastTarget = false;
+
+            // Top-Center Song Header Pill
+            GameObject songBanner = new GameObject("SongBanner", typeof(RectTransform));
+            songBanner.transform.SetParent(dlRoot.transform, false);
+            RectTransform sbRt = songBanner.GetComponent<RectTransform>();
+            sbRt.anchorMin = new Vector2(0.5f, 1f);
+            sbRt.anchorMax = new Vector2(0.5f, 1f);
+            sbRt.pivot = new Vector2(0.5f, 1f);
+            sbRt.anchoredPosition = new Vector2(0f, -14f);
+            sbRt.sizeDelta = new Vector2(720f, 52f);
+            Image sbImg = songBanner.AddComponent<Image>();
+            if (pillSprite != null)
+            {
+                sbImg.sprite = pillSprite;
+                sbImg.type = pillSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                sbImg.pixelsPerUnitMultiplier = 5.5f;
+                sbImg.color = new Color(0.95f, 0.98f, 1f, 0.92f);
+            }
+            else
+            {
+                sbImg.color = new Color(0.05f, 0.08f, 0.16f, 0.88f);
+            }
+            sbImg.raycastTarget = false;
+
+            GameObject songTxtObj = new GameObject("SongHeaderText", typeof(RectTransform));
+            songTxtObj.transform.SetParent(songBanner.transform, false);
+            RectTransform stRt = songTxtObj.GetComponent<RectTransform>();
+            stRt.anchorMin = Vector2.zero;
+            stRt.anchorMax = Vector2.one;
+            stRt.offsetMin = new Vector2(18f, 4f);
+            stRt.offsetMax = new Vector2(-18f, -4f);
+            TextMeshProUGUI songTMP = songTxtObj.AddComponent<TextMeshProUGUI>();
+            songTMP.text = "♪ Mr. Brightside — The Killers  |  [COPYRIGHT AUDIO]  |  148 BPM";
+            songTMP.fontSize = 18f;
+            songTMP.fontStyle = FontStyles.Bold;
+            songTMP.color = Color.white;
+            songTMP.alignment = TextAlignmentOptions.Center;
+            songTMP.raycastTarget = false;
+
+            // Left Split Player 1 Card (Cyan)
+            BuildDancingLinePlayerCard(
+                dlRoot.transform,
+                "LeftHudCard",
+                "P1NameText",
+                "P1StatusText",
+                "P1ProgressSlider",
+                new Vector2(0f, 1f),
+                new Vector2(22f, -16f),
+                "PLAYER 1",
+                new Color(0f, 0.92f, 1f),
+                out TMP_Text p1Name,
+                out TMP_Text p1Status,
+                out Slider p1Slider
+            );
+
+            // Right Split Player 2 Card (Magenta/Red)
+            BuildDancingLinePlayerCard(
+                dlRoot.transform,
+                "RightHudCard",
+                "P2NameText",
+                "P2StatusText",
+                "P2ProgressSlider",
+                new Vector2(1f, 1f),
+                new Vector2(-22f, -16f),
+                "PLAYER 2",
+                new Color(1f, 0.25f, 0.56f),
+                out TMP_Text p2Name,
+                out TMP_Text p2Status,
+                out Slider p2Slider
+            );
+
+            // Center Countdown Text
+            GameObject cdObj = new GameObject("CountdownCenterText", typeof(RectTransform));
+            cdObj.transform.SetParent(dlRoot.transform, false);
+            RectTransform cdRt = cdObj.GetComponent<RectTransform>();
+            cdRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cdRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cdRt.sizeDelta = new Vector2(760f, 120f);
+            TextMeshProUGUI cdTMP = cdObj.AddComponent<TextMeshProUGUI>();
+            cdTMP.text = "SIAP... 3";
+            cdTMP.fontSize = 58f;
+            cdTMP.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            cdTMP.color = new Color(0.36f, 0.96f, 1f);
+            cdTMP.alignment = TextAlignmentOptions.Center;
+            cdTMP.raycastTarget = false;
+
+            // Bottom Control Hint Bar
+            GameObject hintBg = new GameObject("ControlHintBanner", typeof(RectTransform));
+            hintBg.transform.SetParent(dlRoot.transform, false);
+            RectTransform hbRt = hintBg.GetComponent<RectTransform>();
+            hbRt.anchorMin = new Vector2(0.5f, 0f);
+            hbRt.anchorMax = new Vector2(0.5f, 0f);
+            hbRt.pivot = new Vector2(0.5f, 0f);
+            hbRt.anchoredPosition = new Vector2(0f, 18f);
+            hbRt.sizeDelta = new Vector2(820f, 40f);
+            Image hbImg = hintBg.AddComponent<Image>();
+            hbImg.color = new Color(0.04f, 0.06f, 0.13f, 0.78f);
+            hbImg.raycastTarget = false;
+
+            GameObject hintTxtObj = new GameObject("ControlHintText", typeof(RectTransform));
+            hintTxtObj.transform.SetParent(hintBg.transform, false);
+            RectTransform htRt = hintTxtObj.GetComponent<RectTransform>();
+            htRt.anchorMin = Vector2.zero;
+            htRt.anchorMax = Vector2.one;
+            htRt.offsetMin = new Vector2(14f, 2f);
+            htRt.offsetMax = new Vector2(-14f, -2f);
+            TextMeshProUGUI hintTMP = hintTxtObj.AddComponent<TextMeshProUGUI>();
+            hintTMP.text = "KONTROL: Tekan [SPASI] / [W] / [KLIK KIRI] tepat pada beat untuk belok 90°!";
+            hintTMP.fontSize = 16f;
+            hintTMP.color = new Color(0.86f, 0.93f, 1f);
+            hintTMP.alignment = TextAlignmentOptions.Center;
+            hintTMP.raycastTarget = false;
+
+            if (dlCtrl != null)
+            {
+                dlCtrl.dancingLineHudPanel = dlRoot;
+                dlCtrl.songHeaderText = songTMP;
+                dlCtrl.countdownCenterText = cdTMP;
+                dlCtrl.p1NameText = p1Name;
+                dlCtrl.p1StatusText = p1Status;
+                dlCtrl.p1ProgressSlider = p1Slider;
+                dlCtrl.p2NameText = p2Name;
+                dlCtrl.p2StatusText = p2Status;
+                dlCtrl.p2ProgressSlider = p2Slider;
+                dlCtrl.controlHintText = hintTMP;
+            }
+
+            dlRoot.SetActive(false);
+        }
+
+        private static void BuildDancingLinePlayerCard(
+            Transform parent,
+            string cardName,
+            string nameObjName,
+            string statusObjName,
+            string sliderObjName,
+            Vector2 topAnchor,
+            Vector2 anchoredPos,
+            string defaultName,
+            Color accentColor,
+            out TMP_Text nameTMP,
+            out TMP_Text statusTMP,
+            out Slider progressSlider)
+        {
+            GameObject card = new GameObject(cardName, typeof(RectTransform));
+            card.transform.SetParent(parent, false);
+            RectTransform crt = card.GetComponent<RectTransform>();
+            crt.anchorMin = topAnchor;
+            crt.anchorMax = topAnchor;
+            crt.pivot = topAnchor;
+            crt.anchoredPosition = anchoredPos;
+            crt.sizeDelta = new Vector2(430f, 98f);
+            Image bg = card.AddComponent<Image>();
+            bg.color = new Color(0.04f, 0.06f, 0.14f, 0.80f);
+            bg.raycastTarget = false;
+
+            GameObject nameObj = new GameObject(nameObjName, typeof(RectTransform));
+            nameObj.transform.SetParent(card.transform, false);
+            RectTransform nrt = nameObj.GetComponent<RectTransform>();
+            nrt.anchorMin = new Vector2(0f, 1f);
+            nrt.anchorMax = new Vector2(1f, 1f);
+            nrt.pivot = new Vector2(0.5f, 1f);
+            nrt.offsetMin = new Vector2(16f, -34f);
+            nrt.offsetMax = new Vector2(-16f, -8f);
+            TextMeshProUGUI nTMP = nameObj.AddComponent<TextMeshProUGUI>();
+            nTMP.text = defaultName;
+            nTMP.fontSize = 20f;
+            nTMP.fontStyle = FontStyles.Bold;
+            nTMP.color = accentColor;
+            nTMP.alignment = TextAlignmentOptions.Left;
+            nTMP.raycastTarget = false;
+            nameTMP = nTMP;
+
+            GameObject statObj = new GameObject(statusObjName, typeof(RectTransform));
+            statObj.transform.SetParent(card.transform, false);
+            RectTransform srt = statObj.GetComponent<RectTransform>();
+            srt.anchorMin = new Vector2(0f, 1f);
+            srt.anchorMax = new Vector2(1f, 1f);
+            srt.pivot = new Vector2(0.5f, 1f);
+            srt.offsetMin = new Vector2(16f, -64f);
+            srt.offsetMax = new Vector2(-16f, -36f);
+            TextMeshProUGUI sTMP = statObj.AddComponent<TextMeshProUGUI>();
+            sTMP.text = "SKOR: 0  |  x1  |  0%  |  ◆ 0";
+            sTMP.fontSize = 17f;
+            sTMP.fontStyle = FontStyles.Bold;
+            sTMP.color = Color.white;
+            sTMP.alignment = TextAlignmentOptions.Left;
+            sTMP.raycastTarget = false;
+            statusTMP = sTMP;
+
+            GameObject sliderObj = new GameObject(sliderObjName, typeof(RectTransform));
+            sliderObj.transform.SetParent(card.transform, false);
+            RectTransform slrt = sliderObj.GetComponent<RectTransform>();
+            slrt.anchorMin = new Vector2(0f, 0f);
+            slrt.anchorMax = new Vector2(1f, 0f);
+            slrt.pivot = new Vector2(0.5f, 0f);
+            slrt.offsetMin = new Vector2(16f, 12f);
+            slrt.offsetMax = new Vector2(-16f, 26f);
+
+            Image trackImg = sliderObj.AddComponent<Image>();
+            trackImg.color = new Color(0.14f, 0.18f, 0.28f, 0.9f);
+            trackImg.raycastTarget = false;
+
+            Slider sl = sliderObj.AddComponent<Slider>();
+            sl.interactable = false;
+            sl.minValue = 0f;
+            sl.maxValue = 1f;
+            sl.value = 0f;
+
+            GameObject fillObj = new GameObject("Fill", typeof(RectTransform));
+            fillObj.transform.SetParent(sliderObj.transform, false);
+            RectTransform frt = fillObj.GetComponent<RectTransform>();
+            frt.anchorMin = Vector2.zero;
+            frt.anchorMax = Vector2.one;
+            frt.offsetMin = Vector2.zero;
+            frt.offsetMax = Vector2.zero;
+            Image fillImg = fillObj.AddComponent<Image>();
+            fillImg.color = accentColor;
+            fillImg.raycastTarget = false;
+            sl.fillRect = frt;
+            progressSlider = sl;
         }
 
         public static Sprite LoadUISprite(string path)
@@ -1330,7 +1602,7 @@ namespace DiepMultiplayer.Editor
             gort.anchorMax = new Vector2(0.5f, 0.5f);
             gort.pivot = new Vector2(0.5f, 0.5f);
             gort.anchoredPosition = Vector2.zero;
-            gort.sizeDelta = new Vector2(580f, 460f);
+            gort.sizeDelta = new Vector2(720f, 580f);
 
             Image goBg = goPanel.AddComponent<Image>();
             if (frameSprite != null)
@@ -1354,47 +1626,107 @@ namespace DiepMultiplayer.Editor
             titleObj.transform.SetParent(goPanel.transform, false);
             TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
             titleTMP.text = "GAME OVER";
-            titleTMP.fontSize = 42f;
+            titleTMP.fontSize = 38f;
+            titleTMP.enableAutoSizing = true;
+            titleTMP.fontSizeMin = 24f;
+            titleTMP.fontSizeMax = 38f;
             titleTMP.fontStyle = FontStyles.Bold;
             titleTMP.color = new Color(1f, 0.28f, 0.25f);
             titleTMP.alignment = TextAlignmentOptions.Center;
             RectTransform trt = titleObj.GetComponent<RectTransform>();
-            trt.anchoredPosition = new Vector2(0f, 155f);
-            trt.sizeDelta = new Vector2(480f, 55f);
+            trt.anchoredPosition = new Vector2(0f, 218f);
+            trt.sizeDelta = new Vector2(640f, 52f);
             goUI.titleText = titleTMP;
 
-            // Killer Text
+            // Mode / Killer Text
             GameObject killerObj = new GameObject("KillerText");
             killerObj.transform.SetParent(goPanel.transform, false);
             TextMeshProUGUI killerTMP = killerObj.AddComponent<TextMeshProUGUI>();
             killerTMP.text = "Dikalahkan oleh: Tron Bot";
-            killerTMP.fontSize = 22f;
+            killerTMP.fontSize = 21f;
+            killerTMP.enableAutoSizing = true;
+            killerTMP.fontSizeMin = 15f;
+            killerTMP.fontSizeMax = 21f;
+            killerTMP.fontStyle = FontStyles.Bold;
             killerTMP.color = Color.white;
             killerTMP.alignment = TextAlignmentOptions.Center;
             RectTransform krt = killerObj.GetComponent<RectTransform>();
-            krt.anchoredPosition = new Vector2(0f, 92f);
-            krt.sizeDelta = new Vector2(480f, 38f);
+            krt.anchoredPosition = new Vector2(0f, 162f);
+            krt.sizeDelta = new Vector2(640f, 34f);
             goUI.killerText = killerTMP;
 
-            // Stats Text
+            // Multi-line Stats Text Container (generous height above buttons)
             GameObject statsObj = new GameObject("StatsText");
             statsObj.transform.SetParent(goPanel.transform, false);
             TextMeshProUGUI statsTMP = statsObj.AddComponent<TextMeshProUGUI>();
             statsTMP.text = "Total Kills: 0";
-            statsTMP.fontSize = 20f;
-            statsTMP.color = new Color(0.2f, 0.85f, 1.0f);
+            statsTMP.fontSize = 19f;
+            statsTMP.enableAutoSizing = true;
+            statsTMP.fontSizeMin = 14f;
+            statsTMP.fontSizeMax = 19f;
+            statsTMP.lineSpacing = 6f;
+            statsTMP.textWrappingMode = TextWrappingModes.Normal;
+            statsTMP.color = new Color(0.55f, 0.90f, 1.0f);
             statsTMP.alignment = TextAlignmentOptions.Center;
             RectTransform srt = statsObj.GetComponent<RectTransform>();
-            srt.anchoredPosition = new Vector2(0f, 46f);
-            srt.sizeDelta = new Vector2(480f, 36f);
+            srt.anchoredPosition = new Vector2(0f, 62f);
+            srt.sizeDelta = new Vector2(620f, 148f);
             goUI.statsText = statsTMP;
 
-            // Sliced Cyber Buttons using Assets/UI sprites
-            goUI.respawnButton = CreateSimpleButton(goPanel.transform, "RespawnButton", new Vector2(0f, -24f), new Vector2(340f, 54f), new Color(0.18f, 0.58f, 0.35f), "RESTART", 20f, out _, pillSprite, restartIcon);
-            goUI.optionButton = CreateSimpleButton(goPanel.transform, "OptionButton", new Vector2(0f, -92f), new Vector2(340f, 54f), new Color(0.22f, 0.42f, 0.70f), "OPTION", 20f, out _, pillSprite, settingIcon);
-            goUI.exitButton = CreateSimpleButton(goPanel.transform, "ExitButton", new Vector2(0f, -160f), new Vector2(340f, 54f), new Color(0.72f, 0.24f, 0.24f), "MAIN MENU", 20f, out _, pillSprite, exitIcon);
+            // Sliced Cyber Buttons safely placed below stats box
+            Sprite playIcon = LoadUISprite("Assets/UI/UI-cyber-play.png");
+            goUI.respawnButton = CreateSimpleButton(goPanel.transform, "RespawnButton", new Vector2(0f, -62f), new Vector2(380f, 52f), new Color(0.18f, 0.58f, 0.35f), "RESTART", 20f, out _, pillSprite, restartIcon);
+            goUI.spectateButton = CreateSimpleButton(goPanel.transform, "SpectateButton", new Vector2(0f, -62f), new Vector2(380f, 52f), new Color(0.16f, 0.52f, 0.72f), "SPECTATE", 20f, out _, pillSprite, playIcon);
+            goUI.spectateButton.gameObject.SetActive(false);
+
+            goUI.optionButton = CreateSimpleButton(goPanel.transform, "OptionButton", new Vector2(0f, -132f), new Vector2(380f, 52f), new Color(0.22f, 0.42f, 0.70f), "OPTION", 20f, out _, pillSprite, settingIcon);
+            goUI.exitButton = CreateSimpleButton(goPanel.transform, "ExitButton", new Vector2(0f, -202f), new Vector2(380f, 52f), new Color(0.72f, 0.24f, 0.24f), "MAIN MENU", 20f, out _, pillSprite, exitIcon);
 
             goPanel.SetActive(false);
+
+            // Spectator HUD Bar (Bottom Center, shown while watching live arena in Bomb Tag)
+            GameObject spectateBar = new GameObject("SpectateHUDPanel", typeof(RectTransform));
+            spectateBar.transform.SetParent(canvasObj.transform, false);
+            RectTransform sprt = spectateBar.GetComponent<RectTransform>();
+            sprt.anchorMin = new Vector2(0.5f, 0f);
+            sprt.anchorMax = new Vector2(0.5f, 0f);
+            sprt.pivot = new Vector2(0.5f, 0f);
+            sprt.anchoredPosition = new Vector2(0f, 24f);
+            sprt.sizeDelta = new Vector2(720f, 76f);
+
+            Image spBg = spectateBar.AddComponent<Image>();
+            if (pillSprite != null)
+            {
+                spBg.sprite = pillSprite;
+                spBg.type = pillSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                spBg.pixelsPerUnitMultiplier = 5.5f;
+                spBg.color = Color.white;
+            }
+            else
+            {
+                spBg.color = new Color(0.08f, 0.11f, 0.18f, 0.92f);
+            }
+
+            Sprite boxSprite = LoadUISprite("Assets/UI/UI-cyber-kotak.png");
+            goUI.spectatePrevButton = CreateSimpleButton(spectateBar.transform, "PrevTargetButton", new Vector2(-296f, 0f), new Vector2(56f, 48f), new Color(0.2f, 0.35f, 0.55f), "<", 24f, out _, boxSprite, null);
+            goUI.spectateNextButton = CreateSimpleButton(spectateBar.transform, "NextTargetButton", new Vector2(168f, 0f), new Vector2(56f, 48f), new Color(0.2f, 0.35f, 0.55f), ">", 24f, out _, boxSprite, null);
+            goUI.spectateMenuButton = CreateSimpleButton(spectateBar.transform, "SpectateMenuButton", new Vector2(276f, 0f), new Vector2(126f, 46f), new Color(0.22f, 0.28f, 0.42f), "MENU", 17f, out _, pillSprite, null);
+
+            GameObject spTxtObj = new GameObject("SpectateTargetText", typeof(RectTransform));
+            spTxtObj.transform.SetParent(spectateBar.transform, false);
+            TextMeshProUGUI spTMP = spTxtObj.AddComponent<TextMeshProUGUI>();
+            spTMP.text = "SPECTATING: --";
+            spTMP.fontSize = 18f;
+            spTMP.fontStyle = FontStyles.Bold;
+            spTMP.color = Color.white;
+            spTMP.alignment = TextAlignmentOptions.Center;
+            RectTransform strt = spTxtObj.GetComponent<RectTransform>();
+            strt.anchoredPosition = new Vector2(-64f, 0f);
+            strt.sizeDelta = new Vector2(390f, 58f);
+
+            goUI.spectateHudPanel = spectateBar;
+            goUI.spectateTargetText = spTMP;
+            spectateBar.SetActive(false);
         }
 
         private static void AddSceneToBuildSettings(string scenePath)
@@ -1424,7 +1756,20 @@ namespace DiepMultiplayer.Editor
     [InitializeOnLoad]
     public static class DiepGameAutoInit
     {
-        private const string NeonGameUIPrefKey = "TronGame_NeonRideGameUI_v1";
+        private const string NeonGameUIPrefKey = "TronGame_DancingLine_v4";
+        private const string BombVisualPrefKey = "TronGame_BombVisual_v5";
+
+        private static bool NeedsOverheadBombFix(GameObject prefab)
+        {
+            if (prefab == null) return true;
+            Transform overheadBomb = prefab.transform.Find("OverheadBomb");
+            if (overheadBomb == null) return true;
+            Transform bombMesh = overheadBomb.Find("BombMesh");
+            // Versi lama menyetel posisi lokal BombMesh ke ~ -2.308 sehingga tenggelam di bawah mobil.
+            if (bombMesh == null || bombMesh.localPosition.y < -0.5f) return true;
+            if (overheadBomb.Find("BombDangerLight") == null) return true;
+            return false;
+        }
 
         static DiepGameAutoInit()
         {
@@ -1433,13 +1778,20 @@ namespace DiepMultiplayer.Editor
                 if (EditorApplication.isPlayingOrWillChangePlaymode)
                     return;
 
+                if (!PlayerSettings.resizableWindow)
+                {
+                    PlayerSettings.resizableWindow = true;
+                }
+
                 GameObject powerUpPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/PowerUpPrefab.prefab");
                 GameObject playerPrefabCheck = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/PlayerTank.prefab");
                 bool missing3DPowerUp = (powerUpPrefab == null || powerUpPrefab.transform.Find("Visual_SpeedBoost") == null);
                 bool missingOverheadBomb = (playerPrefabCheck == null || playerPrefabCheck.transform.Find("OverheadBomb") == null);
+                bool missingDancingLineHud = !File.Exists("Assets/Scenes/GameScene.unity") ||
+                                             !File.ReadAllText("Assets/Scenes/GameScene.unity").Contains("DancingLineHUDPanel");
 
                 bool doneNeonReset = EditorPrefs.GetBool(NeonGameUIPrefKey, false);
-                bool needOneTimeNeonUpgrade = !doneNeonReset;
+                bool needOneTimeUpgrade = !doneNeonReset || missingDancingLineHud;
 
                 if (!File.Exists("Assets/Resources/PlayerTank.prefab")
                     || !File.Exists("Assets/Resources/OptionsOverlayPrefab.prefab")
@@ -1447,11 +1799,12 @@ namespace DiepMultiplayer.Editor
                     || !File.Exists("Assets/Materials/TronCycleChassis.mat")
                     || missing3DPowerUp
                     || missingOverheadBomb
-                    || needOneTimeNeonUpgrade)
+                    || needOneTimeUpgrade)
                 {
-                    Debug.Log("[Tron Game] Menyiapkan Scene, OptionsOverlay & Game Over UI berbingkai Cyber 9-Slice, Arena Luas, Skybox, VFX Cyan, & PowerUp 3D...");
+                    Debug.Log("[Tron Game] Menyiapkan Scene (Dancing Line Split Screen HUD, PhotonView ID 1 & 2, Bomb Tag, & Prefab Tron Car)...");
                     DiepGameSetup.SetupAll();
                     EditorPrefs.SetBool(NeonGameUIPrefKey, true);
+                    EditorPrefs.SetBool(BombVisualPrefKey, true);
                     return;
                 }
 
@@ -1459,11 +1812,18 @@ namespace DiepMultiplayer.Editor
                 GameObject botPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/BotTank.prefab");
                 bool missingCarModel = (playerPrefab == null || playerPrefab.transform.Find("TronCycleVisual/CarModel") == null)
                                     || (botPrefab == null || botPrefab.transform.Find("TronCycleVisual/CarModel") == null);
+                bool needsBombPrefabFix = !EditorPrefs.GetBool(BombVisualPrefKey, false)
+                                       || NeedsOverheadBombFix(playerPrefab)
+                                       || NeedsOverheadBombFix(botPrefab);
 
-                if (missingCarModel && (File.Exists("Assets/3D/Car Blue.fbx") || File.Exists("Assets/3D/Car Red.fbx")))
+                if ((missingCarModel && (File.Exists("Assets/3D/Car Blue.fbx") || File.Exists("Assets/3D/Car Red.fbx")))
+                    || needsBombPrefabFix)
                 {
-                    Debug.Log("[Tron Game] Memperbarui prefab PlayerTank & BotTank menggunakan model 3D Car Blue & Car Red...");
+                    Debug.Log("[Tron Game] Memperbarui prefab PlayerTank & BotTank (termasuk posisi aset 3D Bomb di atas kepala)...");
                     DiepGameSetup.SetupCarPrefabsOnly();
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh();
+                    EditorPrefs.SetBool(BombVisualPrefKey, true);
                 }
             };
         }

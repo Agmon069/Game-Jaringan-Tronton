@@ -48,9 +48,17 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
     public const string GameModePropKey = "GameMode";
     public const string MapPropKey = "Map";
     public const string PingPropKey = "HostPing";
+    public const string SongIdPropKey = "SongId";
+    public const string SongTitlePropKey = "SongTitle";
+    public const string SongCopyrightPropKey = "IsCopyright";
+    public const string CopyrightFilterPropKey = "CopyrightFilter";
     public const string PrefGameModeKey = "Tron_SelectedGameMode";
     public const string PrefMapKey = "Tron_SelectedMap";
+    public const string PrefSongIdKey = "Tron_SelectedSongId";
+    public const string PrefCopyrightFilterKey = "Tron_CopyrightFilter";
+    public const string PrefDancingLinePlayerCountKey = "Tron_DancingLinePlayers";
     private const string PrefPlayerNameKey = "Tron_PlayerNickName";
+    private const int DancingLineRequiredPlayers = 2;
 
     [Header("Player List")]
     public GameObject daftarplayerPrefab;
@@ -319,11 +327,39 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
 
         int maxPlayer = DropdownMaxPlayer.value + 2;
         int selectedMode = DropdownGameMode != null ? DropdownGameMode.value : 0;
+        bool isDancingLine = selectedMode == (int)DiepMultiplayer.GameModeType.DancingLine;
         string selectedMap = GetSelectedMapName();
+        string selectedSongId = PlayerPrefs.GetString(PrefSongIdKey, "mr_brightside");
+        int copyrightFilter = PlayerPrefs.GetInt(PrefCopyrightFilterKey, (int)DiepMultiplayer.SongCopyrightFilter.All);
+        string songTitle = "";
+        bool isSongCopyright = true;
+
+        if (isDancingLine)
+        {
+            maxPlayer = Mathf.Clamp(PlayerPrefs.GetInt(PrefDancingLinePlayerCountKey, 1), 1, DancingLineRequiredPlayers);
+            if (string.IsNullOrEmpty(selectedSongId))
+            {
+                TampilkanStatus("Tidak ada lagu tersedia untuk filter copyright yang dipilih!");
+                return;
+            }
+
+            GetSongMetadata(selectedSongId, out songTitle, out isSongCopyright);
+            selectedMap = songTitle + (isSongCopyright ? " [©]" : " [Free]");
+        }
 
         PlayerPrefs.SetInt(PrefGameModeKey, selectedMode);
         PlayerPrefs.SetString(PrefMapKey, selectedMap);
+        if (!string.IsNullOrEmpty(selectedSongId))
+            PlayerPrefs.SetString(PrefSongIdKey, selectedSongId);
+        if (isDancingLine)
+            PlayerPrefs.SetInt(PrefDancingLinePlayerCountKey, maxPlayer);
         PlayerPrefs.Save();
+
+        if (isDancingLine && maxPlayer == 1 && (!PhotonNetwork.IsConnected || !PhotonNetwork.IsConnectedAndReady))
+        {
+            UnityEngine.SceneManagement.SceneManager.LoadScene("GameScene");
+            return;
+        }
 
         PhotonNetwork.NickName = GetOrInitNickname();
 
@@ -336,9 +372,17 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
             {
                 { GameModePropKey, selectedMode },
                 { MapPropKey, selectedMap },
-                { PingPropKey, PhotonNetwork.GetPing() }
+                { PingPropKey, PhotonNetwork.GetPing() },
+                { SongIdPropKey, selectedSongId },
+                { SongTitlePropKey, songTitle },
+                { SongCopyrightPropKey, isSongCopyright },
+                { CopyrightFilterPropKey, copyrightFilter }
             },
-            CustomRoomPropertiesForLobby = new string[] { GameModePropKey, MapPropKey, PingPropKey }
+            CustomRoomPropertiesForLobby = new string[]
+            {
+                GameModePropKey, MapPropKey, PingPropKey,
+                SongIdPropKey, SongTitlePropKey, SongCopyrightPropKey
+            }
         };
 
         PhotonNetwork.CreateRoom(namaRoom, options);
@@ -393,19 +437,12 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
         ActivatePanel(GamePanel.name);
         isStartingGame = false;
 
-        if (TombolMulaiGame != null)
-        {
-            TombolMulaiGame.SetActive(
-                PhotonNetwork.IsMasterClient);
-            Button btn = TombolMulaiGame.GetComponent<Button>();
-            if (btn != null) btn.interactable = true;
-        }
-
         UpdateModeToggleUI();
         SyncRoomGameModeToLocalPref();
 
         BersihkanDaftarPemain();
         UpdateRoomInfo();
+        RefreshStartGameButtonState();
 
         foreach (Player player in PhotonNetwork.PlayerList)
         {
@@ -435,19 +472,38 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
         Debug.Log("Tidak ada room yang tersedia: " + message);
 
         int defaultMode = DropdownGameMode != null ? DropdownGameMode.value : PlayerPrefs.GetInt(PrefGameModeKey, 0);
-        string selectedMap = GetSelectedMapName();
+        bool isDancingLine = defaultMode == (int)DiepMultiplayer.GameModeType.DancingLine;
+        string selectedSongId = PlayerPrefs.GetString(PrefSongIdKey, "mr_brightside");
+        if (isDancingLine && string.IsNullOrEmpty(selectedSongId))
+        {
+            selectedSongId = "mr_brightside";
+        }
+        GetSongMetadata(selectedSongId, out string songTitle, out bool isSongCopyright);
+        string selectedMap = isDancingLine
+            ? (songTitle + (isSongCopyright ? " [©]" : " [Free]"))
+            : GetSelectedMapName();
+        byte maxPlayers = isDancingLine ? (byte)DancingLineRequiredPlayers : (byte)6;
+
         RoomOptions options = new RoomOptions
         {
-            MaxPlayers = 6,
+            MaxPlayers = maxPlayers,
             IsVisible = true,
             IsOpen = true,
             CustomRoomProperties = new ExitGames.Client.Photon.Hashtable
             {
                 { GameModePropKey, defaultMode },
                 { MapPropKey, selectedMap },
-                { PingPropKey, PhotonNetwork.GetPing() }
+                { PingPropKey, PhotonNetwork.GetPing() },
+                { SongIdPropKey, selectedSongId },
+                { SongTitlePropKey, songTitle },
+                { SongCopyrightPropKey, isSongCopyright },
+                { CopyrightFilterPropKey, PlayerPrefs.GetInt(PrefCopyrightFilterKey, 0) }
             },
-            CustomRoomPropertiesForLobby = new string[] { GameModePropKey, MapPropKey, PingPropKey }
+            CustomRoomPropertiesForLobby = new string[]
+            {
+                GameModePropKey, MapPropKey, PingPropKey,
+                SongIdPropKey, SongTitlePropKey, SongCopyrightPropKey
+            }
         };
 
         string namaRoom = "Room " + Random.Range(1000, 10000);
@@ -468,6 +524,44 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
 
     // ROOM INFORMATION
 
+    private string GetModeDisplayName(int modeInt, bool upper = false)
+    {
+        if (modeInt == (int)DiepMultiplayer.GameModeType.DancingLine)
+            return upper ? "DANCING LINE" : "Dancing Line";
+        if (modeInt == (int)DiepMultiplayer.GameModeType.BombTag)
+            return upper ? "BOMB TAG" : "Bomb Tag";
+        return upper ? "TRON" : "Tron";
+    }
+
+    private string GetCurrentRoomSongId()
+    {
+        if (PhotonNetwork.CurrentRoom != null &&
+            PhotonNetwork.CurrentRoom.CustomProperties != null &&
+            PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(SongIdPropKey, out object sVal) &&
+            sVal != null)
+        {
+            return sVal.ToString();
+        }
+        return PlayerPrefs.GetString(PrefSongIdKey, "mr_brightside");
+    }
+
+    private void GetSongMetadata(string songId, out string title, out bool isCopyright)
+    {
+        title = "Mr. Brightside";
+        isCopyright = true;
+
+        var catalog = Resources.Load<DiepMultiplayer.DancingLineSongCatalog>("DancingLineCatalog");
+        if (catalog != null)
+        {
+            var entry = catalog.FindById(songId);
+            if (entry != null)
+            {
+                title = entry.title;
+                isCopyright = entry.isCopyright;
+            }
+        }
+    }
+
     private void UpdateRoomInfo()
     {
         if (RoomInfoText == null ||
@@ -475,21 +569,41 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
             return;
 
         int modeInt = GetCurrentRoomGameMode();
-        string modeLabel = (modeInt == (int)DiepMultiplayer.GameModeType.BombTag) ? "BOMB TAG" : "TRON";
-        string mapLabel = "Grid Arena";
-        if (PhotonNetwork.CurrentRoom.CustomProperties != null &&
-            PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(MapPropKey, out object mObj) && mObj != null)
+        string modeLabel = GetModeDisplayName(modeInt, true);
+        bool isDancingLine = modeInt == (int)DiepMultiplayer.GameModeType.DancingLine;
+
+        string mapOrSongLabel;
+        if (isDancingLine)
         {
-            mapLabel = mObj.ToString();
+            string songId = GetCurrentRoomSongId();
+            GetSongMetadata(songId, out string songTitle, out bool isCopy);
+            mapOrSongLabel = isCopy ? $"{songTitle} <color=#FFAA44>[COPYRIGHT]</color>" : $"{songTitle} <color=#55FF99>[FREE]</color>";
+        }
+        else
+        {
+            mapOrSongLabel = "Grid Arena";
+            if (PhotonNetwork.CurrentRoom.CustomProperties != null &&
+                PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(MapPropKey, out object mObj) && mObj != null)
+            {
+                mapOrSongLabel = mObj.ToString();
+            }
+        }
+
+        string countLine = $"Players: {PhotonNetwork.CurrentRoom.PlayerCount}/{PhotonNetwork.CurrentRoom.MaxPlayers}";
+        if (isDancingLine)
+        {
+            if (PhotonNetwork.CurrentRoom.MaxPlayers == 1)
+                countLine += "  <color=#55FF99>(Siap Singleplayer Full Screen!)</color>";
+            else if (PhotonNetwork.CurrentRoom.PlayerCount == DancingLineRequiredPlayers)
+                countLine += "  <color=#55FF99>(Siap Split Screen 2P!)</color>";
+            else
+                countLine += "  <color=#FF6688>(2P Room - Menunggu pemain ke-2)</color>";
         }
 
         RoomInfoText.text =
             "Room: <color=#FFFFFF>" + PhotonNetwork.CurrentRoom.Name + "</color>" +
-            "  |  Map: <color=#A6B8FF>" + mapLabel + "</color>" +
-            "  |  Mode: <color=#00F0FF>" + modeLabel + "</color>" +
-            "\nPlayers: " +
-            PhotonNetwork.CurrentRoom.PlayerCount + "/" +
-            PhotonNetwork.CurrentRoom.MaxPlayers;
+            (isDancingLine ? "  |  Lagu: <color=#A6B8FF>" : "  |  Map: <color=#A6B8FF>") + mapOrSongLabel + "</color>" +
+            "  |  Mode: <color=#00F0FF>" + modeLabel + "</color>\n" + countLine;
     }
 
     public int GetCurrentRoomGameMode()
@@ -506,13 +620,63 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
     private void SyncRoomGameModeToLocalPref()
     {
         PlayerPrefs.SetInt(PrefGameModeKey, GetCurrentRoomGameMode());
+        if (PhotonNetwork.CurrentRoom != null)
+        {
+            PlayerPrefs.SetInt(PrefDancingLinePlayerCountKey, Mathf.Clamp(PhotonNetwork.CurrentRoom.MaxPlayers, 1, DancingLineRequiredPlayers));
+        }
+        if (PhotonNetwork.CurrentRoom != null &&
+            PhotonNetwork.CurrentRoom.CustomProperties != null &&
+            PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(SongIdPropKey, out object sVal) &&
+            sVal != null && !string.IsNullOrEmpty(sVal.ToString()))
+        {
+            PlayerPrefs.SetString(PrefSongIdKey, sVal.ToString());
+        }
         PlayerPrefs.Save();
+    }
+
+    private bool CanStartCurrentRoomGame()
+    {
+        if (PhotonNetwork.CurrentRoom == null) return false;
+        int modeInt = GetCurrentRoomGameMode();
+        if (modeInt != (int)DiepMultiplayer.GameModeType.DancingLine) return true;
+
+        if (PhotonNetwork.CurrentRoom.MaxPlayers <= 1)
+            return PhotonNetwork.CurrentRoom.PlayerCount == 1;
+
+        return PhotonNetwork.CurrentRoom.PlayerCount == DancingLineRequiredPlayers;
+    }
+
+    private void RefreshStartGameButtonState()
+    {
+        if (TombolMulaiGame == null)
+            return;
+
+        TombolMulaiGame.SetActive(PhotonNetwork.IsMasterClient);
+        Button btn = TombolMulaiGame.GetComponent<Button>();
+        TMP_Text btnText = TombolMulaiGame.GetComponentInChildren<TMP_Text>(true);
+
+        int modeInt = GetCurrentRoomGameMode();
+        bool isDancingLine = modeInt == (int)DiepMultiplayer.GameModeType.DancingLine;
+        bool hasEnoughPlayers = CanStartCurrentRoomGame();
+
+        if (btn != null)
+            btn.interactable = !isStartingGame && hasEnoughPlayers;
+
+        if (btnText != null)
+        {
+            if (isDancingLine && !hasEnoughPlayers)
+                btnText.text = "Menunggu 2/2...";
+            else if (isDancingLine && PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.MaxPlayers <= 1)
+                btnText.text = "Mulai Solo (1P)";
+            else
+                btnText.text = "Mulai Game";
+        }
     }
 
     private void UpdateModeToggleUI()
     {
         int modeInt = GetCurrentRoomGameMode();
-        string modeLabel = (modeInt == (int)DiepMultiplayer.GameModeType.BombTag) ? "MODE: BOMB TAG" : "MODE: TRON";
+        string modeLabel = "MODE: " + GetModeDisplayName(modeInt, true);
 
         if (TombolGantiMode != null)
         {
@@ -523,6 +687,8 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
         {
             ModeButtonText.text = modeLabel;
         }
+
+        RefreshStartGameButtonState();
     }
 
     public void OnToggleGameModeClicked()
@@ -531,14 +697,50 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
             return;
 
         int currentMode = GetCurrentRoomGameMode();
-        int nextMode = (currentMode == (int)DiepMultiplayer.GameModeType.Tron)
-            ? (int)DiepMultiplayer.GameModeType.BombTag
-            : (int)DiepMultiplayer.GameModeType.Tron;
+        int nextMode = (currentMode + 1) % 3;
+
+        // Dancing Line strictly supports at most 2 players in a room.
+        if (nextMode == (int)DiepMultiplayer.GameModeType.DancingLine &&
+            PhotonNetwork.CurrentRoom.PlayerCount > DancingLineRequiredPlayers)
+        {
+            TampilkanStatus("Dancing Line hanya mendukung maksimal 2 pemain di room!");
+            nextMode = (int)DiepMultiplayer.GameModeType.Tron;
+        }
+
+        if (nextMode == (int)DiepMultiplayer.GameModeType.DancingLine &&
+            DiepMultiplayer.LobbyUIController.Instance != null &&
+            DiepMultiplayer.LobbyUIController.Instance.RequestDancingLineCopyrightWarning(() => ApplyWaitingRoomGameMode(nextMode)))
+        {
+            return;
+        }
+
+        ApplyWaitingRoomGameMode(nextMode);
+    }
+
+    private void ApplyWaitingRoomGameMode(int nextMode)
+    {
+        if (!PhotonNetwork.IsMasterClient || !PhotonNetwork.InRoom || PhotonNetwork.CurrentRoom == null)
+            return;
 
         ExitGames.Client.Photon.Hashtable props = new ExitGames.Client.Photon.Hashtable
         {
             { GameModePropKey, nextMode }
         };
+
+        if (nextMode == (int)DiepMultiplayer.GameModeType.DancingLine)
+        {
+            PhotonNetwork.CurrentRoom.MaxPlayers = PhotonNetwork.CurrentRoom.PlayerCount == 1
+                ? Mathf.Clamp(PlayerPrefs.GetInt(PrefDancingLinePlayerCountKey, 1), 1, DancingLineRequiredPlayers)
+                : DancingLineRequiredPlayers;
+            string songId = PlayerPrefs.GetString(PrefSongIdKey, "mr_brightside");
+            if (string.IsNullOrEmpty(songId)) songId = "mr_brightside";
+            GetSongMetadata(songId, out string songTitle, out bool isCopy);
+            props[SongIdPropKey] = songId;
+            props[SongTitlePropKey] = songTitle;
+            props[SongCopyrightPropKey] = isCopy;
+            props[MapPropKey] = songTitle + (isCopy ? " [©]" : " [Free]");
+        }
+
         PhotonNetwork.CurrentRoom.SetCustomProperties(props);
 
         if (DiepMultiplayer.SoundManager.Instance != null)
@@ -549,7 +751,8 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
 
     public override void OnRoomPropertiesUpdate(ExitGames.Client.Photon.Hashtable propertiesThatChanged)
     {
-        if (propertiesThatChanged != null && propertiesThatChanged.ContainsKey(GameModePropKey))
+        if (propertiesThatChanged != null &&
+            (propertiesThatChanged.ContainsKey(GameModePropKey) || propertiesThatChanged.ContainsKey(SongIdPropKey)))
         {
             SyncRoomGameModeToLocalPref();
             UpdateModeToggleUI();
@@ -626,15 +829,6 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
 
         TambahkanPemain(newPlayer);
         UpdateRoomInfo();
-
-        if (TombolMulaiGame != null)
-        {
-            TombolMulaiGame.SetActive(
-                PhotonNetwork.IsMasterClient);
-            Button btn = TombolMulaiGame.GetComponent<Button>();
-            if (btn != null) btn.interactable = true;
-        }
-
         UpdateModeToggleUI();
 
         Debug.Log(newPlayer.NickName + " masuk ke room.");
@@ -652,8 +846,15 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
         }
 
         UpdateRoomInfo();
+        RefreshStartGameButtonState();
 
         Debug.Log(otherPlayer.NickName + " keluar dari room.");
+    }
+
+    public override void OnMasterClientSwitched(Player newMasterClient)
+    {
+        UpdateModeToggleUI();
+        UpdateRoomInfo();
     }
 
     // START GAME
@@ -668,10 +869,19 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
 
         Debug.Log($"[ManajerJaringan] Tombol Mulai diklik! IsMasterClient={PhotonNetwork.IsMasterClient}, InRoom={PhotonNetwork.InRoom}");
 
-            if (PhotonNetwork.IsMasterClient && PhotonNetwork.InRoom)
+        if (PhotonNetwork.IsMasterClient && PhotonNetwork.InRoom)
+        {
+            int modeInt = GetCurrentRoomGameMode();
+            if (modeInt == (int)DiepMultiplayer.GameModeType.DancingLine && !CanStartCurrentRoomGame())
             {
-                SyncRoomGameModeToLocalPref();
-                isStartingGame = true;
+                TampilkanStatus("Room Dancing Line 2P membutuhkan tepat 2 pemain (atau buat room Max Players 1 untuk Singleplayer)!");
+                UpdateRoomInfo();
+                RefreshStartGameButtonState();
+                return;
+            }
+
+            SyncRoomGameModeToLocalPref();
+            isStartingGame = true;
             if (TombolMulaiGame != null)
             {
                 Button btn = TombolMulaiGame.GetComponent<Button>();
@@ -818,13 +1028,18 @@ public class ManajerJaringan : MonoBehaviourPunCallbacks
             string modeTag = "Tron";
             if (room.CustomProperties != null && room.CustomProperties.TryGetValue(GameModePropKey, out object mVal))
             {
-                modeTag = ((int)mVal == (int)DiepMultiplayer.GameModeType.BombTag) ? "Bomb Tag" : "Tron";
+                modeTag = GetModeDisplayName((int)mVal, false);
             }
 
             string mapLabel = "Grid Arena";
             if (room.CustomProperties != null && room.CustomProperties.TryGetValue(MapPropKey, out object mapVal) && mapVal != null)
             {
                 mapLabel = mapVal.ToString();
+            }
+            else if (room.CustomProperties != null && room.CustomProperties.TryGetValue(SongTitlePropKey, out object sVal) && sVal != null)
+            {
+                bool isCopy = room.CustomProperties.TryGetValue(SongCopyrightPropKey, out object cVal) && cVal is bool b && b;
+                mapLabel = sVal.ToString() + (isCopy ? " [©]" : " [Free]");
             }
 
             int pingVal = PhotonNetwork.IsConnected ? PhotonNetwork.GetPing() : 0;

@@ -33,6 +33,7 @@ namespace DiepMultiplayer
 
         protected override void Awake()
         {
+            isBot = true;
             base.Awake();
             if (rb == null) rb = GetComponent<Rigidbody>();
             if (rb != null)
@@ -82,6 +83,7 @@ namespace DiepMultiplayer
 
         public void InitializeBot(string botName, int botId)
         {
+            isBot = true;
             tankName = botName;
             actorNumber = botId;
             SetupTronCycleVisuals(GetAssignedNeonColor(false, botId));
@@ -96,9 +98,16 @@ namespace DiepMultiplayer
         [PunRPC]
         public void RPC_SyncBotIdentity(string botName, int botId)
         {
+            isBot = true;
             tankName = botName;
             actorNumber = botId;
             SetupTronCycleVisuals(GetAssignedNeonColor(false, botId));
+
+            if (GameManager.IsBombTagMode && GameManager.Instance != null && gameObject.activeInHierarchy && currentHealth > 0)
+            {
+                bool holdsBomb = GameManager.Instance.bombHolderIsBot && GameManager.Instance.bombHolderActorNumber == botId;
+                SetBombActive(holdsBomb);
+            }
         }
 
         protected override void Update()
@@ -213,6 +222,11 @@ namespace DiepMultiplayer
 
                 nextAITurnTime = Time.time + Random.Range(1.2f, 2.8f);
             }
+        }
+
+        public void NotifyReceivedBombCooldown(float delay = 0.65f)
+        {
+            nextAITurnTime = Mathf.Max(nextAITurnTime, Time.time + delay);
         }
 
         private void HandleBombTagAI()
@@ -500,12 +514,22 @@ namespace DiepMultiplayer
         [PunRPC]
         public void RPC_RespawnBot()
         {
+            // Eliminated bots cannot respawn individually during a Bomb Tag match
+            if (GameManager.IsBombTagMode && GameManager.Instance != null && !GameManager.Instance.isBombTagResettingMatch)
+            {
+                return;
+            }
+
             gameObject.SetActive(true);
             Respawn();
         }
 
         public override void Respawn()
         {
+            if (GameManager.IsBombTagMode && GameManager.Instance != null && !GameManager.Instance.isBombTagResettingMatch)
+            {
+                return;
+            }
             ClearAllTrails();
             SetBombActive(false);
             currentHealth = maxHealth;
