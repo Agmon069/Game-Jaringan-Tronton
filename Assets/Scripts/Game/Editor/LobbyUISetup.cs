@@ -20,6 +20,7 @@ namespace DiepMultiplayer.Editor
         // Existing project assets
         private const string BgSpritePath = "Assets/UI/bg.png";
         private const string LogoSpritePath = "Assets/UI/logoNeon RIde.png";
+        private const string PosterBannerPath = "Assets/UI/PosterNeonRider.jpg";
         private const string PanelFramePath = "Assets/UI/UI-cyber- gede(ga make glowing.png";
         private const string PillFramePath = "Assets/UI/UI-cyber-panjang.png";
         private const string BoxFramePath = "Assets/UI/UI-cyber-kotak.png";
@@ -34,6 +35,7 @@ namespace DiepMultiplayer.Editor
 
         private static Sprite _bgSprite;
         private static Sprite _logoSprite;
+        private static Sprite _posterBannerSprite;
         private static Sprite _panelFrameSprite;
         private static Sprite _pillFrameSprite;
         private static Sprite _boxFrameSprite;
@@ -79,8 +81,9 @@ namespace DiepMultiplayer.Editor
 
             RenderTexture showcaseRT = EnsureShowcaseRenderTexture();
             ManajerJaringan manajer = EnsureManajerJaringan(lobbyScene);
-            GameObject showcaseTurntable;
-            List<GameObject> showcaseSlides = BuildShowcaseRig(lobbyScene, showcaseRT, out showcaseTurntable);
+            RemoveShowcaseRig(lobbyScene);
+            GameObject showcaseTurntable = null;
+            List<GameObject> showcaseSlides = new List<GameObject>();
 
             Canvas mainCanvas = RebuildLobbyCanvas(lobbyScene, manajer, showcaseRT, showcaseTurntable, showcaseSlides);
             EnsureUnpackedOptionsOverlayInLobbyHierarchy(lobbyScene);
@@ -116,6 +119,7 @@ namespace DiepMultiplayer.Editor
         {
             _bgSprite = AssetDatabase.LoadAssetAtPath<Sprite>(BgSpritePath);
             _logoSprite = AssetDatabase.LoadAssetAtPath<Sprite>(LogoSpritePath);
+            _posterBannerSprite = LoadSpriteEnsuringImport(PosterBannerPath);
             _panelFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PanelFramePath);
             _pillFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PillFramePath);
             _boxFrameSprite = AssetDatabase.LoadAssetAtPath<Sprite>(BoxFramePath);
@@ -128,6 +132,55 @@ namespace DiepMultiplayer.Editor
             _displayFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AntonFontPath) ?? fallback;
             _bodyFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(RobotoFontPath) ?? fallback;
             _monoFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(HighwayFontPath) ?? _bodyFont ?? fallback;
+        }
+
+        private static Sprite LoadSpriteEnsuringImport(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath) || !File.Exists(assetPath))
+                return null;
+
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                bool dirty = false;
+                if (importer.textureType != TextureImporterType.Sprite)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    dirty = true;
+                }
+                if (importer.spriteImportMode != SpriteImportMode.Single)
+                {
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    dirty = true;
+                }
+                if (!importer.sRGBTexture)
+                {
+                    importer.sRGBTexture = true;
+                    dirty = true;
+                }
+                if (importer.maxTextureSize < 2048)
+                {
+                    importer.maxTextureSize = 2048;
+                    dirty = true;
+                }
+                if (dirty)
+                {
+                    importer.SaveAndReimport();
+                }
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+        }
+
+        private static void RemoveShowcaseRig(Scene lobbyScene)
+        {
+            foreach (GameObject root in lobbyScene.GetRootGameObjects())
+            {
+                if (root.name == "LobbyShowcaseRig")
+                {
+                    Object.DestroyImmediate(root);
+                }
+            }
         }
 
         private static RenderTexture EnsureShowcaseRenderTexture()
@@ -589,14 +642,14 @@ namespace DiepMultiplayer.Editor
             controller.mainMenuEntries.Add(e2);
             controller.mainMenuEntries.Add(e3);
 
-            // Right Showcase Card (Matching Mockup 1 Right Preview Card!)
+            // Right Menu Banner Card displaying Neon Rider Poster (Assets/UI/PosterNeonRider.jpg)
             GameObject previewCard = CreateUIObject("PreviewCard", menuPanel.transform);
             RectTransform pcrt = previewCard.GetComponent<RectTransform>();
             pcrt.anchorMin = new Vector2(1f, 0.5f);
             pcrt.anchorMax = new Vector2(1f, 0.5f);
             pcrt.pivot = new Vector2(1f, 0.5f);
-            pcrt.anchoredPosition = new Vector2(-100f, -40f);
-            pcrt.sizeDelta = new Vector2(940f, 520f);
+            pcrt.anchoredPosition = new Vector2(-280f, -18f);
+            pcrt.sizeDelta = new Vector2(560f, 760f);
             ApplySlicedSprite(previewCard, _panelFrameSprite, Color.white, 4.2f);
 
             // Masked Viewport inside card
@@ -604,65 +657,25 @@ namespace DiepMultiplayer.Editor
             RectTransform vrt = viewport.GetComponent<RectTransform>();
             vrt.anchorMin = Vector2.zero;
             vrt.anchorMax = Vector2.one;
-            vrt.offsetMin = new Vector2(22f, 22f);
-            vrt.offsetMax = new Vector2(-22f, -22f);
+            vrt.offsetMin = new Vector2(20f, 20f);
+            vrt.offsetMax = new Vector2(-20f, -20f);
             Image vpImg = viewport.AddComponent<Image>();
-            vpImg.color = new Color(0.06f, 0.09f, 0.16f, 1f);
+            vpImg.color = new Color(0.04f, 0.05f, 0.11f, 1f);
             Mask vpMask = viewport.AddComponent<Mask>();
             vpMask.showMaskGraphic = true;
 
-            GameObject rawObj = CreateUIObject("Showcase3DRender", viewport.transform);
-            StretchFull(rawObj);
-            RawImage raw = rawObj.AddComponent<RawImage>();
-            raw.texture = showcaseRT;
-            raw.color = Color.white;
+            GameObject posterObj = CreateUIObject("PosterBannerImage", viewport.transform);
+            StretchFull(posterObj);
+            Image posterImg = posterObj.AddComponent<Image>();
+            posterImg.sprite = _posterBannerSprite;
+            posterImg.type = Image.Type.Simple;
+            posterImg.preserveAspect = true;
+            posterImg.color = Color.white;
+            posterImg.raycastTarget = false;
 
-            // Subtle bottom gradient caption bar inside viewport
-            GameObject capBar = CreateUIObject("CaptionBar", viewport.transform);
-            RectTransform cbrt = capBar.GetComponent<RectTransform>();
-            cbrt.anchorMin = new Vector2(0f, 0f);
-            cbrt.anchorMax = new Vector2(1f, 0f);
-            cbrt.pivot = new Vector2(0.5f, 0f);
-            cbrt.anchoredPosition = Vector2.zero;
-            cbrt.sizeDelta = new Vector2(0f, 68f);
-            Image capBg = capBar.AddComponent<Image>();
-            capBg.color = new Color(0.06f, 0.09f, 0.16f, 0.85f);
-
-            GameObject capTxtObj = CreateUIObject("PreviewCaptionText", capBar.transform);
-            RectTransform ctxtRt = capTxtObj.GetComponent<RectTransform>();
-            ctxtRt.anchorMin = Vector2.zero;
-            ctxtRt.anchorMax = Vector2.one;
-            ctxtRt.offsetMin = new Vector2(26f, 0f);
-            ctxtRt.offsetMax = new Vector2(-26f, 0f);
-            controller.previewCaptionText = CreateTMP(capTxtObj, "Race with your friends!", 26f, TextAlignmentOptions.Left, Color.white, _bodyFont);
-
-            // Top-Right Carousel Dots (● ○ ○ ○)
-            GameObject dotsRow = CreateUIObject("CarouselDots", viewport.transform);
-            RectTransform drt = dotsRow.GetComponent<RectTransform>();
-            drt.anchorMin = new Vector2(1f, 1f);
-            drt.anchorMax = new Vector2(1f, 1f);
-            drt.pivot = new Vector2(1f, 1f);
-            drt.anchoredPosition = new Vector2(-24f, -22f);
-            drt.sizeDelta = new Vector2(130f, 24f);
-
+            controller.previewCaptionText = null;
             controller.previewDotButtons.Clear();
             controller.previewDotImages.Clear();
-            Sprite knobSprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-            for (int i = 0; i < 4; i++)
-            {
-                GameObject dObj = CreateUIObject("Dot_" + i, dotsRow.transform);
-                RectTransform dRect = dObj.GetComponent<RectTransform>();
-                dRect.anchorMin = new Vector2(0f, 0.5f);
-                dRect.anchorMax = new Vector2(0f, 0.5f);
-                dRect.anchoredPosition = new Vector2(18f + i * 30f, 0f);
-                dRect.sizeDelta = new Vector2(18f, 18f);
-                Image dImg = dObj.AddComponent<Image>();
-                dImg.sprite = knobSprite;
-                dImg.color = i == 0 ? Color.white : new Color(0.45f, 0.52f, 0.65f, 0.55f);
-                Button dBtn = dObj.AddComponent<Button>();
-                controller.previewDotButtons.Add(dBtn);
-                controller.previewDotImages.Add(dImg);
-            }
         }
 
         private static void BuildRoomHubPanel(Transform parent, ManajerJaringan manajer, LobbyUIController controller)
@@ -1836,17 +1849,14 @@ namespace DiepMultiplayer.Editor
     [InitializeOnLoad]
     public static class LobbyUIAutoUpgrade
     {
-        private const string DoneSessionKey = "TronLobbyUI_DancingLine_v4";
-        private const string DonePrefKey = "TronLobbyUI_DancingLine_v4";
+        private const string DoneSessionKey = "TronLobbyUI_PosterBanner_v5";
+        private const string DonePrefKey = "TronLobbyUI_PosterBanner_v5";
 
         static LobbyUIAutoUpgrade()
         {
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isBatchMode)
-                    return;
-
-                if (SessionState.GetBool(DoneSessionKey, false) || EditorPrefs.GetBool(DonePrefKey, false))
                     return;
 
                 string lobbyPath = "Assets/Scenes/Lobby Scene.unity";
@@ -1856,18 +1866,15 @@ namespace DiepMultiplayer.Editor
                 string lobbyYaml = File.ReadAllText(lobbyPath);
                 bool hasOldTabs = lobbyYaml.Contains("RoomTabsRow");
                 bool hasOld2PLabel = lobbyYaml.Contains("LANJUTKAN (2P)");
+                bool hasPosterBanner = lobbyYaml.Contains("PosterBannerImage");
                 bool hasUpdatedDancingLine = lobbyYaml.Contains("CopyrightWarningBackdrop") && lobbyYaml.Contains("SongFilterRow") && !hasOldTabs && !hasOld2PLabel;
+                bool alreadyDone = SessionState.GetBool(DoneSessionKey, false) || EditorPrefs.GetBool(DonePrefKey, false);
 
-                if (!hasUpdatedDancingLine)
+                if (!hasUpdatedDancingLine || !hasPosterBanner || !alreadyDone)
                 {
                     SessionState.SetBool(DoneSessionKey, true);
-                    Debug.Log("[Neon Ride UI] Memperbarui Lobby UI (Dancing Line Copyright Modal + Song Filter)...");
+                    Debug.Log("[Neon Ride UI] Memperbarui Lobby UI (Banner Poster Neon Rider + Modal)...");
                     LobbyUISetup.BuildNeonRideLobbyUI(false);
-                    EditorPrefs.SetBool(DonePrefKey, true);
-                }
-                else
-                {
-                    SessionState.SetBool(DoneSessionKey, true);
                     EditorPrefs.SetBool(DonePrefKey, true);
                 }
             };

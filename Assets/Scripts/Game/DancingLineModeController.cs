@@ -52,6 +52,8 @@ namespace DiepMultiplayer
         private Transform worldRoot;
 
         public bool isSingleplayerMode { get; private set; } = false;
+        public bool IsPaused => isPaused;
+        public bool IsResumingCountdown => isResumingCountdown;
 
         private int localSlot = 0; // 0 = Left (Cyan P1), 1 = Right (Magenta P2)
         private string p1DisplayName = "Player 1";
@@ -63,6 +65,16 @@ namespace DiepMultiplayer
         private bool countdownStarted = false;
         private bool matchRunning = false;
         private bool matchEnded = false;
+        private bool isPaused = false;
+        private bool isResumingCountdown = false;
+        private bool localLeavingMatch = false;
+
+        private int pauseOwnerActorNumber = -1;
+        private string pauseOwnerName = "";
+        private double resumeTargetNetTime = 0.0;
+        private float offlineResumeCountdownTimer = 0f;
+        private float pausedSongTime = 0f;
+        private float pausedCountdownRemain = 0f;
 
         private double networkStartTime = 0.0;
         private float offlineCountdownTimer = 2.4f;
@@ -106,6 +118,7 @@ namespace DiepMultiplayer
 
         private void OnDestroy()
         {
+            Time.timeScale = 1f;
             if (leftCam != null)
             {
                 leftCam.rect = new Rect(0f, 0f, 1f, 1f);
@@ -145,6 +158,9 @@ namespace DiepMultiplayer
             }
 
             ResolveSceneHudIfNeeded();
+            GamePauseUI.EnsureOnCanvas(dancingLineHudPanel != null && dancingLineHudPanel.transform.parent != null
+                ? dancingLineHudPanel.transform.parent.gameObject
+                : GameObject.Find("HUDCanvas"));
             HideStandardArenaObjects();
 
             activeSong = ResolveSelectedSong();
@@ -762,6 +778,26 @@ namespace DiepMultiplayer
 
             SyncMusicVolume();
 
+            if (!isSingleplayerMode && !matchEnded && !localLeavingMatch &&
+                PhotonNetwork.IsConnected && PhotonNetwork.InRoom && PhotonNetwork.PlayerList.Length < 2)
+            {
+                HandleOpponentAbandonedMatch("Lawan");
+                return;
+            }
+
+            if (isPaused)
+            {
+                UpdateSplitHud();
+                return;
+            }
+
+            if (isResumingCountdown)
+            {
+                UpdateResumeCountdown();
+                UpdateSplitHud();
+                return;
+            }
+
             if (countdownStarted && !matchRunning && !matchEnded)
             {
                 UpdateCountdown();
@@ -928,6 +964,10 @@ namespace DiepMultiplayer
 
         private void HandleInputs()
         {
+            if (isPaused || isResumingCountdown || GamePauseUI.IsPauseMenuOpen)
+            {
+                return;
+            }
             if (GameManager.Instance != null && GameManager.Instance.gameOverUI != null &&
                 GameManager.Instance.gameOverUI.IsVisible)
             {
@@ -936,17 +976,6 @@ namespace DiepMultiplayer
 
 #if ENABLE_INPUT_SYSTEM
             Keyboard kb = Keyboard.current;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame && OptionsPanelUI.Instance != null)
-            {
-                OptionsPanelUI.Instance.ToggleOptions();
-                return;
-            }
-
-            if (OptionsPanelUI.Instance != null && OptionsPanelUI.Instance.optionsBackdrop != null &&
-                OptionsPanelUI.Instance.optionsBackdrop.activeSelf)
-            {
-                return;
-            }
 
             bool turnSmart = false;
             bool turnLeft = false;
@@ -1201,16 +1230,297 @@ namespace DiepMultiplayer
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {
-            if (!isInitialized || matchEnded || isSingleplayerMode) return;
+            if (!isInitialized || matchEnded || isSingleplayerMode || localLeavingMatch) return;
 
-            // Remaining player automatically wins if opponent disconnects
+            string leaverName = (otherPlayer != null && !string.IsNullOrEmpty(otherPlayer.NickName))
+                ? otherPlayer.NickName
+                : "Lawan";
+            HandleOpponentAbandonedMatch(leaverName);
+        }
+
+        /// <summary>
+        /// Immediately restores time/UI state and awards automatic victory to the remaining player
+        /// when the opponent disconnects or quits a Dancing Line multiplayer match.
+        /// </summary>
+        private void HandleOpponentAbandonedMatch(string leaverName)
+        {
+            if (matchEnded || isSingleplayerMode) return;
+
+            isPaused = false;
+            isResumingCountdown = false;
+            pauseOwnerActorNumber = -1;
+            pauseOwnerName = "";
+            Time.timeScale = 1f;
+
+            GamePauseUI.Instance?.HideAllModals();
             if (musicSource != null) musicSource.Stop();
             matchRunning = false;
+
+            string p1Stats = runnerP1 != null ? $"{runnerP1.score:N0} pts ({Mathf.RoundToInt(runnerP1.progress01 * 100f)}%)" : "0 pts";
+            string p2Stats = runnerP2 != null ? $"{runnerP2.score:N0} pts ({Mathf.RoundToInt(runnerP2.progress01 * 100f)}%)" : "0 pts";
+
             ApplyDancingLineMatchResult(
                 localSlot,
-                $"{otherPlayer.NickName} meninggalkan pertandingan!",
-                "Lawan keluar — Anda otomatis memenangkan duel Split Screen!"
+                $"{leaverName} keluar dari pertandingan!",
+                $"Lawan keluar — Anda otomatis memenangkan duel!\nP1: <b>{p1Stats}</b>  |  P2: <b>{p2Stats}</b>"
             );
+        }
+
+        // ==================== PAUSE & 3-2-1 RESUME ====================
+
+        public void PrepareForLocalExit()
+        {
+            localLeavingMatch = true;
+            isPaused = false;
+            isResumingCountdown = false;
+            Time.timeScale = 1f;
+            if (musicSource != null) musicSource.Stop();
+        }
+
+        public void RequestTogglePauseFromUI()
+        {
+            if (!isInitialized || matchEnded || isResumingCountdown) return;
+
+            if (isPaused)
+            {
+                RequestResumeFromUI();
+                return;
+            }
+
+            if (isSingleplayerMode || !PhotonNetwork.IsConnected || !PhotonNetwork.InRoom)
+            {
+                string localNick = !string.IsNullOrEmpty(p1DisplayName) ? p1DisplayName : "Player 1";
+                ApplyPauseState(0, localNick);
+            }
+            else
+            {
+                int myActor = PhotonNetwork.LocalPlayer.ActorNumber;
+                string myNick = !string.IsNullOrEmpty(PhotonNetwork.LocalPlayer.NickName)
+                    ? PhotonNetwork.LocalPlayer.NickName
+                    : (localSlot == 0 ? "Player 1" : "Player 2");
+                photonView.RPC(nameof(RPC_PauseDancingLine), RpcTarget.All, myActor, myNick);
+            }
+        }
+
+        public void RequestResumeFromUI()
+        {
+            if (!isInitialized || matchEnded || !isPaused || isResumingCountdown) return;
+
+            bool onlineRoom = !isSingleplayerMode && PhotonNetwork.IsConnected && PhotonNetwork.InRoom;
+            if (onlineRoom && PhotonNetwork.LocalPlayer.ActorNumber != pauseOwnerActorNumber)
+            {
+                return;
+            }
+
+            if (isSingleplayerMode)
+            {
+                ApplyImmediateSingleplayerResume();
+                return;
+            }
+
+            if (onlineRoom)
+            {
+                photonView.RPC(nameof(RPC_ResumeCountdownDancingLine), RpcTarget.All, PhotonNetwork.Time + 3.0);
+            }
+            else
+            {
+                BeginResumeCountdownState(0.0);
+            }
+        }
+
+        [PunRPC]
+        private void RPC_PauseDancingLine(int pauserActor, string pauserName)
+        {
+            ApplyPauseState(pauserActor, pauserName);
+        }
+
+        [PunRPC]
+        private void RPC_ResumeCountdownDancingLine(double targetNetTime)
+        {
+            BeginResumeCountdownState(targetNetTime);
+        }
+
+        private void ApplyPauseState(int pauserActor, string pauserName)
+        {
+            if (!isInitialized || matchEnded || isPaused) return;
+
+            if (matchRunning)
+            {
+                pausedSongTime = (musicSource != null && musicSource.clip != null && musicSource.isPlaying)
+                    ? musicSource.time
+                    : currentSongTime;
+                currentSongTime = pausedSongTime;
+            }
+            else if (countdownStarted)
+            {
+                pausedCountdownRemain = (PhotonNetwork.IsConnected && PhotonNetwork.InRoom)
+                    ? Mathf.Max(0.1f, (float)(networkStartTime - PhotonNetwork.Time))
+                    : Mathf.Max(0.1f, offlineCountdownTimer);
+            }
+
+            isPaused = true;
+            isResumingCountdown = false;
+            pauseOwnerActorNumber = pauserActor;
+            pauseOwnerName = string.IsNullOrEmpty(pauserName) ? "Pemain Lain" : pauserName;
+
+            if (musicSource != null && musicSource.isPlaying)
+            {
+                musicSource.Pause();
+            }
+            Time.timeScale = 0f;
+
+            if (countdownCenterText != null)
+            {
+                countdownCenterText.gameObject.SetActive(false);
+            }
+
+            GamePauseUI pauseUi = GamePauseUI.EnsureOnCanvas(dancingLineHudPanel != null && dancingLineHudPanel.transform.parent != null
+                ? dancingLineHudPanel.transform.parent.gameObject
+                : GameObject.Find("HUDCanvas"));
+
+            if (pauseUi == null) return;
+
+            if (isSingleplayerMode)
+            {
+                pauseUi.ShowPauseModal(
+                    "PAUSE - DANCING LINE",
+                    "Permainan dan musik dijeda sementara.",
+                    canResume: true,
+                    resumeLabel: "RESUME"
+                );
+            }
+            else
+            {
+                bool onlineRoom = PhotonNetwork.IsConnected && PhotonNetwork.InRoom;
+                bool canLocalResume = !onlineRoom || PhotonNetwork.LocalPlayer.ActorNumber == pauseOwnerActorNumber;
+                if (canLocalResume)
+                {
+                    pauseUi.ShowPauseModal(
+                        "PAUSE - DANCING LINE (2P)",
+                        "Kedua pemain dijeda.\nTekan RESUME untuk hitung mundur 3-2-1 sebelum lanjut.",
+                        canResume: true,
+                        resumeLabel: "RESUME"
+                    );
+                }
+                else
+                {
+                    pauseUi.ShowPauseModal(
+                        "GAME DI-PAUSE",
+                        $"{pauseOwnerName} menjeda permainan.\nMenunggu {pauseOwnerName} menekan Resume...",
+                        canResume: false
+                    );
+                }
+            }
+        }
+
+        private void ApplyImmediateSingleplayerResume()
+        {
+            isPaused = false;
+            isResumingCountdown = false;
+            pauseOwnerActorNumber = -1;
+            pauseOwnerName = "";
+            Time.timeScale = 1f;
+
+            GamePauseUI.Instance?.HideAllModals();
+
+            if (matchRunning)
+            {
+                currentSongTime = pausedSongTime;
+                if (musicSource != null && musicSource.clip != null && currentSongTime < musicSource.clip.length)
+                {
+                    musicSource.time = currentSongTime;
+                    musicSource.UnPause();
+                    if (!musicSource.isPlaying) musicSource.Play();
+                }
+            }
+            else if (countdownStarted)
+            {
+                offlineCountdownTimer = pausedCountdownRemain;
+            }
+        }
+
+        private void BeginResumeCountdownState(double targetNetTime)
+        {
+            isPaused = false;
+            isResumingCountdown = true;
+            resumeTargetNetTime = targetNetTime;
+            offlineResumeCountdownTimer = 3.0f;
+            Time.timeScale = 0f;
+
+            if (musicSource != null && musicSource.isPlaying)
+            {
+                musicSource.Pause();
+            }
+
+            GamePauseUI.Instance?.HideAllModals();
+            UpdateResumeCountdown();
+        }
+
+        private void UpdateResumeCountdown()
+        {
+            float remain;
+            if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom)
+            {
+                remain = (float)(resumeTargetNetTime - PhotonNetwork.Time);
+            }
+            else
+            {
+                offlineResumeCountdownTimer -= Time.unscaledDeltaTime;
+                remain = offlineResumeCountdownTimer;
+            }
+
+            if (remain > 0f)
+            {
+                if (countdownCenterText != null)
+                {
+                    int sec = Mathf.Clamp(Mathf.CeilToInt(remain), 1, 3);
+                    countdownCenterText.gameObject.SetActive(true);
+                    countdownCenterText.text = $"LANJUT DALAM\n{sec}";
+                    countdownCenterText.color = sec == 1
+                        ? new Color(0.45f, 1f, 0.55f)
+                        : (sec == 2 ? new Color(1f, 0.85f, 0.2f) : new Color(0.36f, 0.96f, 1f));
+                }
+                return;
+            }
+
+            // Finish 3-2-1 resume countdown and resume simulation/music synchronously
+            isResumingCountdown = false;
+            pauseOwnerActorNumber = -1;
+            pauseOwnerName = "";
+            Time.timeScale = 1f;
+
+            if (matchRunning)
+            {
+                currentSongTime = pausedSongTime;
+                if (musicSource != null && musicSource.clip != null && currentSongTime < musicSource.clip.length)
+                {
+                    musicSource.time = currentSongTime;
+                    musicSource.UnPause();
+                    if (!musicSource.isPlaying) musicSource.Play();
+                }
+
+                if (countdownCenterText != null)
+                {
+                    countdownCenterText.gameObject.SetActive(true);
+                    countdownCenterText.text = "GO!";
+                    countdownCenterText.color = new Color(0.45f, 1f, 0.55f);
+                    goBannerHideTimer = 0.7f;
+                }
+            }
+            else
+            {
+                if (countdownStarted)
+                {
+                    if (PhotonNetwork.IsConnected && PhotonNetwork.InRoom)
+                        networkStartTime = PhotonNetwork.Time + pausedCountdownRemain;
+                    else
+                        offlineCountdownTimer = pausedCountdownRemain;
+                }
+                if (countdownCenterText != null)
+                {
+                    countdownCenterText.gameObject.SetActive(false);
+                }
+            }
         }
 
         // ==================== PHOTON RPC SYNC ====================
@@ -1266,6 +1576,10 @@ namespace DiepMultiplayer
             if (matchEnded) return;
             matchEnded = true;
             matchRunning = false;
+            isPaused = false;
+            isResumingCountdown = false;
+            Time.timeScale = 1f;
+            GamePauseUI.Instance?.HideAllModals();
 
             if (musicSource != null && musicSource.isPlaying)
             {

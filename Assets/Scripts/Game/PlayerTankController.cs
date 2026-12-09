@@ -157,7 +157,7 @@ namespace DiepMultiplayer
 
         private void HandleTronTurnInput()
         {
-            if (Keyboard.current == null || currentHealth <= 0) return;
+            if (Keyboard.current == null || currentHealth <= 0 || GamePauseUI.IsPauseMenuOpen) return;
 
             if (Keyboard.current.wKey.wasPressedThisFrame || Keyboard.current.upArrowKey.wasPressedThisFrame)
             {

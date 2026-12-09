@@ -28,6 +28,9 @@ namespace DiepMultiplayer
 
         [Header("VFX & Skybox")]
         public GameObject explosionVfxPrefab;
+        public GameObject trailSegmentPrefab;
+        public GameObject shieldVfxPrefab;
+        public GameObject empBombVfxPrefab;
         public Material tronSkyboxMaterial;
 
         [Header("HUD References")]
@@ -85,6 +88,8 @@ namespace DiepMultiplayer
                 Destroy(gameObject);
                 return;
             }
+
+            Time.timeScale = 1f;
 
             // Pastikan scene PhotonView selalu punya ViewID valid agar semua RPC Bomb Tag terkirim di Room multiplayer
             PhotonView pv = GetComponent<PhotonView>();
@@ -203,6 +208,8 @@ namespace DiepMultiplayer
             {
                 hudBombTagPanel.SetActive(IsBombTagMode);
             }
+
+            GamePauseUI.EnsureOnCanvas(GameObject.Find("HUDCanvas"));
 
             // Spawn local player vehicle
             SpawnLocalPlayer();
@@ -665,8 +672,15 @@ namespace DiepMultiplayer
                     SoundManager.Instance.PlayExplosion(victim.transform.position);
                 }
 
-                GameObject vfxPrefab = victim.explosionVfxPrefab != null ? victim.explosionVfxPrefab : explosionVfxPrefab;
-                TronExplosionVFX.SpawnCrashFromPrefab(vfxPrefab, victim.transform.position, victim.moveDirection, false);
+                GameObject bombPrefab = victim.empBombVfxPrefab != null ? victim.empBombVfxPrefab : empBombVfxPrefab;
+                Color bombPrimary = new Color(1.0f, 0.24f, 0.08f);
+                TronEMPBombVFX.Spawn(
+                    bombPrefab,
+                    new Vector3(victim.transform.position.x, 0.15f, victim.transform.position.z),
+                    18f,
+                    bombPrimary,
+                    victim.cycleNeonColor,
+                    false);
 
                 victim.SetBombActive(false);
                 victim.ClearAllTrails();
@@ -741,6 +755,7 @@ namespace DiepMultiplayer
 
             if (gameOverUI != null)
             {
+                GamePauseUI.Instance?.HideAllModals();
                 gameOverUI.ShowBombTagWinner(winnerName, isLocalWinner);
             }
         }
@@ -756,6 +771,7 @@ namespace DiepMultiplayer
 
             if (gameOverUI != null)
             {
+                GamePauseUI.Instance?.HideAllModals();
                 gameOverUI.ShowBombTagEliminated(reason, living.Count);
             }
         }
@@ -1184,6 +1200,7 @@ namespace DiepMultiplayer
             int myKills = localPlayerTank != null ? localPlayerTank.kills : 0;
             if (gameOverUI != null)
             {
+                GamePauseUI.Instance?.HideAllModals();
                 gameOverUI.Show(killerName, myKills);
             }
         }
@@ -1215,6 +1232,7 @@ namespace DiepMultiplayer
 
         public void LeaveGameToLobby()
         {
+            Time.timeScale = 1f;
             if (PhotonNetwork.InRoom)
             {
                 PhotonNetwork.LeaveRoom();

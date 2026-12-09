@@ -62,6 +62,8 @@ MonoBehaviour:
   - RPC_SyncRunnerState
   - RPC_SyncTurn
   - RPC_NotifyPenalty
+  - RPC_PauseDancingLine
+  - RPC_ResumeCountdownDancingLine
   DisableAutoOpenWizard: 1
   ShowSettings: 0
   DevRegionSetOnce: 0

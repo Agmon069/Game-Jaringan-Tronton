@@ -43,6 +43,7 @@ namespace DiepMultiplayer.Editor
             GameObject playerTankPrefab = CreatePlayerCyclePrefab(playerMat, chassisMat, shieldMat, bulletPrefab);
             GameObject botTankPrefab = CreateBotCyclePrefab(botMat, chassisMat, shieldMat, bulletPrefab);
             CreateOptionsOverlayPrefab();
+            CreatePauseOverlayPrefab();
 
             CreateGameScene(groundMat, wallMat, ammoOrbPrefab, powerUpPrefab);
             AddSceneToBuildSettings("Assets/Scenes/GameScene.unity");
@@ -480,6 +481,116 @@ namespace DiepMultiplayer.Editor
             DestroyImmediate(rearWheel.GetComponent<Collider>());
         }
 
+        private const string TronTrailVfxPath = "Assets/Prefabs/VFX/TronTrailVFX.prefab";
+        private const string TronShieldVfxPath = "Assets/Prefabs/VFX/TronShieldVFX.prefab";
+        private const string TronEmpBombVfxPath = "Assets/Prefabs/VFX/TronEMPBombVFX.prefab";
+
+        /// <summary>
+        /// Assigns TronTrailVFX, TronShieldVFX, and TronEMPBombVFX prefabs onto a vehicle
+        /// and builds ShieldBubble directly from TronShieldVFX.prefab when available.
+        /// </summary>
+        private static void AttachVehicleVfxAndShield(GameObject root, TankBase ctrl, Material fallbackShieldMat)
+        {
+            GameObject trailPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronTrailVfxPath);
+            GameObject shieldPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronShieldVfxPath);
+            GameObject empBombPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronEmpBombVfxPath);
+
+            ctrl.trailSegmentPrefab = trailPrefab;
+            ctrl.shieldVfxPrefab = shieldPrefab;
+            ctrl.empBombVfxPrefab = empBombPrefab;
+
+            GameObject shield;
+            if (shieldPrefab != null)
+            {
+                shield = (GameObject)PrefabUtility.InstantiatePrefab(shieldPrefab);
+                if (shield == null) shield = Object.Instantiate(shieldPrefab);
+                shield.name = "ShieldBubble";
+                shield.transform.SetParent(root.transform, false);
+                shield.transform.localPosition = Vector3.zero;
+                shield.transform.localRotation = Quaternion.identity;
+                shield.transform.localScale = Vector3.one;
+            }
+            else
+            {
+                shield = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                shield.name = "ShieldBubble";
+                shield.transform.SetParent(root.transform, false);
+                shield.transform.localPosition = new Vector3(0f, -0.1f, 0f);
+                shield.transform.localScale = new Vector3(2.2f, 1.8f, 3.4f);
+                shield.GetComponent<MeshRenderer>().sharedMaterial = fallbackShieldMat;
+                DestroyImmediate(shield.GetComponent<Collider>());
+            }
+
+            ctrl.shieldBubble = shield;
+            shield.SetActive(false);
+        }
+
+        public static void EnsureGameSceneVfxReferences()
+        {
+            string scenePath = "Assets/Scenes/GameScene.unity";
+            if (!File.Exists(scenePath) || EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+
+            string previousScenePath = SceneManager.GetActiveScene().path;
+            bool openedTemporarily = (previousScenePath != scenePath);
+            Scene gameScene = openedTemporarily
+                ? EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single)
+                : SceneManager.GetActiveScene();
+
+            GameManager gm = Object.FindFirstObjectByType<GameManager>();
+            if (gm != null)
+            {
+                gm.trailSegmentPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronTrailVfxPath);
+                gm.shieldVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronShieldVfxPath);
+                gm.empBombVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronEmpBombVfxPath);
+                EditorUtility.SetDirty(gm);
+                EnsurePauseMenuOnScene(gameScene);
+                EditorSceneManager.MarkSceneDirty(gameScene);
+                EditorSceneManager.SaveScene(gameScene);
+            }
+            else if (EnsurePauseMenuOnScene(gameScene))
+            {
+                EditorSceneManager.MarkSceneDirty(gameScene);
+                EditorSceneManager.SaveScene(gameScene);
+            }
+
+            if (openedTemporarily && !string.IsNullOrEmpty(previousScenePath) && File.Exists(previousScenePath))
+            {
+                EditorSceneManager.OpenScene(previousScenePath, OpenSceneMode.Single);
+            }
+        }
+
+        private static bool EnsurePauseMenuOnScene(Scene gameScene)
+        {
+            Canvas hudCanvas = Object.FindFirstObjectByType<Canvas>(FindObjectsInactive.Include);
+            foreach (GameObject root in gameScene.GetRootGameObjects())
+            {
+                if (root.name == "HUDCanvas")
+                {
+                    Canvas c = root.GetComponent<Canvas>();
+                    if (c != null) hudCanvas = c;
+                    break;
+                }
+            }
+            if (hudCanvas == null) return false;
+
+            if (hudCanvas.transform.Find("PauseMenuBackdrop/PauseMenuModal/PauseCloseButton") != null &&
+                hudCanvas.transform.Find("PauseButton") != null &&
+                hudCanvas.GetComponent<GamePauseUI>() != null)
+            {
+                return false;
+            }
+
+            SetupPauseMenuUI(hudCanvas.gameObject);
+            Transform gameOverTf = hudCanvas.transform.Find("GameOverModal");
+            Transform pauseBdTf = hudCanvas.transform.Find("PauseMenuBackdrop");
+            if (gameOverTf != null && pauseBdTf != null)
+            {
+                pauseBdTf.SetSiblingIndex(gameOverTf.GetSiblingIndex());
+            }
+            return true;
+        }
+
         private static GameObject CreatePlayerCyclePrefab(Material neonMat, Material chassisMat, Material shieldMat, GameObject bulletPrefab)
         {
             string path = "Assets/Resources/PlayerTank.prefab";
@@ -510,16 +621,8 @@ namespace DiepMultiplayer.Editor
             // Build Tron 3D Car Visual (Assets/3D/Car Blue.fbx)
             BuildTronCarOrFallbackVisual(root, "Assets/3D/Car Blue.fbx", neonMat, chassisMat);
 
-            // Shield Bubble
-            GameObject shield = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            shield.name = "ShieldBubble";
-            shield.transform.SetParent(root.transform);
-            shield.transform.localPosition = new Vector3(0f, -0.1f, 0f);
-            shield.transform.localScale = new Vector3(2.2f, 1.8f, 3.4f);
-            shield.GetComponent<MeshRenderer>().sharedMaterial = shieldMat;
-            DestroyImmediate(shield.GetComponent<Collider>());
-            ctrl.shieldBubble = shield;
-            shield.SetActive(false);
+            // Shield Bubble (TronShieldVFX) & VFX Prefabs (Trail, Shield, EMP Bomb)
+            AttachVehicleVfxAndShield(root, ctrl, shieldMat);
 
             SetupOverheadUI(root, ctrl);
             AttachOverheadBomb(root, ctrl);
@@ -559,16 +662,8 @@ namespace DiepMultiplayer.Editor
             // Build Tron 3D Car Visual (Assets/3D/Car Red.fbx)
             BuildTronCarOrFallbackVisual(root, "Assets/3D/Car Red.fbx", neonMat, chassisMat);
 
-            // Shield Bubble
-            GameObject shield = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            shield.name = "ShieldBubble";
-            shield.transform.SetParent(root.transform);
-            shield.transform.localPosition = new Vector3(0f, -0.1f, 0f);
-            shield.transform.localScale = new Vector3(2.2f, 1.8f, 3.4f);
-            shield.GetComponent<MeshRenderer>().sharedMaterial = shieldMat;
-            DestroyImmediate(shield.GetComponent<Collider>());
-            ctrl.shieldBubble = shield;
-            shield.SetActive(false);
+            // Shield Bubble (TronShieldVFX) & VFX Prefabs (Trail, Shield, EMP Bomb)
+            AttachVehicleVfxAndShield(root, ctrl, shieldMat);
 
             SetupOverheadUI(root, ctrl);
             AttachOverheadBomb(root, ctrl);
@@ -765,6 +860,9 @@ namespace DiepMultiplayer.Editor
             gm.spawnAreaRadius = 52f;
             gm.tronSkyboxMaterial = skyboxMat;
             gm.explosionVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/VFX/TronExplosion_Cyan.prefab");
+            gm.trailSegmentPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronTrailVfxPath);
+            gm.shieldVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronShieldVfxPath);
+            gm.empBombVfxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TronEmpBombVfxPath);
             if (dlCtrl != null)
             {
                 dlCtrl.skyboxMaterial = skyboxMat;
@@ -1000,6 +1098,8 @@ namespace DiepMultiplayer.Editor
             puPanel.SetActive(false);
 
             BuildDancingLineHUDPanel(canvasObj, dlCtrl);
+
+            SetupPauseMenuUI(canvasObj);
 
             SetupGameOverModal(canvasObj, gm);
         }
@@ -1265,6 +1365,18 @@ namespace DiepMultiplayer.Editor
                 }
             }
             return null;
+        }
+
+        public static GameObject CreatePauseOverlayPrefab()
+        {
+            EnsureDirectories();
+            string path = "Assets/Resources/PauseOverlayPrefab.prefab";
+            GameObject root = new GameObject("PauseOverlayRoot", typeof(RectTransform));
+            SetupPauseMenuUI(root);
+
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            DestroyImmediate(root);
+            return prefab;
         }
 
         public static GameObject CreateOptionsOverlayPrefab()
@@ -1587,6 +1699,170 @@ namespace DiepMultiplayer.Editor
             vrt.sizeDelta = new Vector2(85f, 40f);
         }
 
+        private static void SetupPauseMenuUI(GameObject canvasObj)
+        {
+            if (canvasObj == null) return;
+
+            CyberSpriteSlicer.OptimizeAll();
+
+            Transform oldBtn = canvasObj.transform.Find("PauseButton");
+            if (oldBtn != null) DestroyImmediate(oldBtn.gameObject);
+            Transform oldBd = canvasObj.transform.Find("PauseMenuBackdrop");
+            if (oldBd != null) DestroyImmediate(oldBd.gameObject);
+
+            GamePauseUI pauseUI = canvasObj.GetComponent<GamePauseUI>();
+            if (pauseUI == null) pauseUI = canvasObj.AddComponent<GamePauseUI>();
+
+            Sprite frameSprite = LoadUISprite("Assets/UI/UI-cyber- gede(ga make glowing.png");
+            Sprite pillSprite = LoadUISprite("Assets/UI/UI-cyber-panjang.png");
+            Sprite boxSprite = LoadUISprite("Assets/UI/UI-cyber-kotak.png");
+            Sprite playIcon = LoadUISprite("Assets/UI/UI-cyber-play.png");
+            Sprite settingIcon = LoadUISprite("Assets/UI/UI-cyber-setting.png");
+            Sprite exitIcon = LoadUISprite("Assets/UI/UI-cyber-exit.png");
+
+            // 1. HUD Pause Button using Assets/UI/UI-cyber-panjang.png + crisp neon || bars
+            Button pauseBtn = CreateSimpleButton(
+                canvasObj.transform,
+                "PauseButton",
+                Vector2.zero,
+                new Vector2(166f, 48f),
+                new Color(0.10f, 0.16f, 0.30f, 0.92f),
+                "PAUSE",
+                17f,
+                out TMP_Text pauseBtnTxt,
+                pillSprite,
+                null
+            );
+            if (pauseBtnTxt != null)
+            {
+                pauseBtnTxt.margin = new Vector4(26f, 0f, 4f, 0f);
+            }
+            AddCyberPauseBarsIcon(pauseBtn.transform, boxSprite);
+
+            RectTransform pbrt = pauseBtn.GetComponent<RectTransform>();
+            pbrt.anchorMin = new Vector2(0f, 1f);
+            pbrt.anchorMax = new Vector2(0f, 1f);
+            pbrt.pivot = new Vector2(0f, 1f);
+            pbrt.anchoredPosition = new Vector2(24f, -22f);
+            pauseUI.pauseButton = pauseBtn;
+            pauseUI.pauseButtonText = pauseBtnTxt;
+
+            // 2. Dim Backdrop
+            GameObject backdrop = new GameObject("PauseMenuBackdrop", typeof(RectTransform));
+            backdrop.transform.SetParent(canvasObj.transform, false);
+            RectTransform bdrt = backdrop.GetComponent<RectTransform>();
+            bdrt.anchorMin = Vector2.zero;
+            bdrt.anchorMax = Vector2.one;
+            bdrt.sizeDelta = Vector2.zero;
+            Image bdImg = backdrop.AddComponent<Image>();
+            bdImg.color = new Color(0.02f, 0.04f, 0.09f, 0.76f);
+            pauseUI.pauseBackdrop = backdrop;
+
+            // 3. Cyber Pause Modal framed with UI-cyber- gede(ga make glowing.png
+            GameObject panel = new GameObject("PauseMenuModal", typeof(RectTransform));
+            panel.transform.SetParent(backdrop.transform, false);
+            RectTransform prt = panel.GetComponent<RectTransform>();
+            prt.anchorMin = new Vector2(0.5f, 0.5f);
+            prt.anchorMax = new Vector2(0.5f, 0.5f);
+            prt.pivot = new Vector2(0.5f, 0.5f);
+            prt.anchoredPosition = Vector2.zero;
+            prt.sizeDelta = new Vector2(640f, 490f);
+
+            Image panelBg = panel.AddComponent<Image>();
+            if (frameSprite != null)
+            {
+                panelBg.sprite = frameSprite;
+                panelBg.type = frameSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                panelBg.pixelsPerUnitMultiplier = 4.2f;
+                panelBg.color = Color.white;
+            }
+            else
+            {
+                panelBg.color = new Color(0.09f, 0.12f, 0.20f, 0.96f);
+            }
+            pauseUI.pausePanel = panel;
+
+            // Top-Right Close Button using UI-cyber-exit.png (matches OptionsModal)
+            pauseUI.closeButton = CreateSimpleButton(
+                panel.transform,
+                "PauseCloseButton",
+                new Vector2(266f, 184f),
+                new Vector2(46f, 46f),
+                new Color(0.75f, 0.25f, 0.25f),
+                "",
+                20f,
+                out _,
+                exitIcon,
+                null
+            );
+
+            GameObject titleObj = new GameObject("TitleText", typeof(RectTransform));
+            titleObj.transform.SetParent(panel.transform, false);
+            TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
+            titleTMP.text = "PAUSE";
+            titleTMP.fontSize = 36f;
+            titleTMP.fontStyle = FontStyles.Bold;
+            titleTMP.color = new Color(0.36f, 0.94f, 1f);
+            titleTMP.alignment = TextAlignmentOptions.Center;
+            RectTransform trt = titleObj.GetComponent<RectTransform>();
+            trt.anchoredPosition = new Vector2(0f, 184f);
+            trt.sizeDelta = new Vector2(460f, 48f);
+            pauseUI.titleText = titleTMP;
+
+            GameObject subObj = new GameObject("SubtitleText", typeof(RectTransform));
+            subObj.transform.SetParent(panel.transform, false);
+            TextMeshProUGUI subTMP = subObj.AddComponent<TextMeshProUGUI>();
+            subTMP.text = "Permainan dijeda.";
+            subTMP.fontSize = 19f;
+            subTMP.fontStyle = FontStyles.Bold;
+            subTMP.color = new Color(0.84f, 0.92f, 1f);
+            subTMP.alignment = TextAlignmentOptions.Center;
+            subTMP.textWrappingMode = TextWrappingModes.Normal;
+            RectTransform srt = subObj.GetComponent<RectTransform>();
+            srt.anchoredPosition = new Vector2(0f, 114f);
+            srt.sizeDelta = new Vector2(540f, 72f);
+            pauseUI.subtitleText = subTMP;
+
+            pauseUI.resumeButton = CreateSimpleButton(panel.transform, "ResumeButton", new Vector2(0f, 12f), new Vector2(380f, 56f), Color.white, "RESUME", 20f, out _, pillSprite, playIcon);
+            pauseUI.optionButton = CreateSimpleButton(panel.transform, "OptionButton", new Vector2(0f, -66f), new Vector2(380f, 56f), Color.white, "OPTION", 20f, out _, pillSprite, settingIcon);
+            pauseUI.exitButton = CreateSimpleButton(panel.transform, "ExitMenuButton", new Vector2(0f, -144f), new Vector2(380f, 56f), Color.white, "MAIN MENU", 20f, out _, pillSprite, exitIcon);
+
+            backdrop.SetActive(false);
+        }
+
+        private static void AddCyberPauseBarsIcon(Transform buttonParent, Sprite boxSprite)
+        {
+            GameObject badge = new GameObject("PauseIconBadge", typeof(RectTransform));
+            badge.transform.SetParent(buttonParent, false);
+            RectTransform brt = badge.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0f, 0.5f);
+            brt.anchorMax = new Vector2(0f, 0.5f);
+            brt.anchoredPosition = new Vector2(26f, 0f);
+            brt.sizeDelta = new Vector2(28f, 28f);
+
+            if (boxSprite != null)
+            {
+                Image boxImg = badge.AddComponent<Image>();
+                boxImg.sprite = boxSprite;
+                boxImg.type = boxSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
+                boxImg.pixelsPerUnitMultiplier = 6f;
+                boxImg.color = Color.white;
+                boxImg.raycastTarget = false;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                GameObject bar = new GameObject(i == 0 ? "PauseBarLeft" : "PauseBarRight", typeof(RectTransform));
+                bar.transform.SetParent(badge.transform, false);
+                RectTransform barRt = bar.GetComponent<RectTransform>();
+                barRt.anchoredPosition = new Vector2(i == 0 ? -4f : 4f, 0f);
+                barRt.sizeDelta = new Vector2(4f, 14f);
+                Image barImg = bar.AddComponent<Image>();
+                barImg.color = new Color(0.36f, 0.96f, 1f, 1f);
+                barImg.raycastTarget = false;
+            }
+        }
+
         private static void SetupGameOverModal(GameObject canvasObj, GameManager gm)
         {
             Sprite frameSprite = LoadUISprite("Assets/UI/UI-cyber- gede(ga make glowing.png");
@@ -1758,6 +2034,7 @@ namespace DiepMultiplayer.Editor
     {
         private const string NeonGameUIPrefKey = "TronGame_DancingLine_v4";
         private const string BombVisualPrefKey = "TronGame_BombVisual_v5";
+        private const string VfxPrefabsKey = "TronGame_VfxPrefabs_v6";
 
         private static bool NeedsOverheadBombFix(GameObject prefab)
         {
@@ -1769,6 +2046,31 @@ namespace DiepMultiplayer.Editor
             if (bombMesh == null || bombMesh.localPosition.y < -0.5f) return true;
             if (overheadBomb.Find("BombDangerLight") == null) return true;
             return false;
+        }
+
+        private static bool NeedsVfxPrefabWiring(GameObject prefab)
+        {
+            if (prefab == null) return true;
+            TankBase tb = prefab.GetComponent<TankBase>();
+            if (tb == null) return true;
+            if (tb.trailSegmentPrefab == null || tb.shieldVfxPrefab == null || tb.empBombVfxPrefab == null)
+                return true;
+            if (tb.shieldBubble == null || tb.shieldBubble.GetComponent<TronShieldVFX>() == null)
+                return true;
+            return false;
+        }
+
+        private static bool GameSceneMissingVfxOrPause()
+        {
+            string scenePath = "Assets/Scenes/GameScene.unity";
+            if (!File.Exists(scenePath)) return true;
+            string yaml = File.ReadAllText(scenePath);
+            return !yaml.Contains("252cd3d1156009f438a5cb30e96fd5f4")
+                || !yaml.Contains("13086780605c3cf4aab19d90317aef74")
+                || !yaml.Contains("a011564e0c7de2f48ae7991b48bfa476")
+                || !yaml.Contains("PauseMenuBackdrop")
+                || !yaml.Contains("PauseButton")
+                || !yaml.Contains("PauseCloseButton");
         }
 
         static DiepGameAutoInit()
@@ -1805,6 +2107,7 @@ namespace DiepMultiplayer.Editor
                     DiepGameSetup.SetupAll();
                     EditorPrefs.SetBool(NeonGameUIPrefKey, true);
                     EditorPrefs.SetBool(BombVisualPrefKey, true);
+                    EditorPrefs.SetBool(VfxPrefabsKey, true);
                     return;
                 }
 
@@ -1815,15 +2118,37 @@ namespace DiepMultiplayer.Editor
                 bool needsBombPrefabFix = !EditorPrefs.GetBool(BombVisualPrefKey, false)
                                        || NeedsOverheadBombFix(playerPrefab)
                                        || NeedsOverheadBombFix(botPrefab);
+                bool needsVfxPrefabs = !EditorPrefs.GetBool(VfxPrefabsKey, false)
+                                    || NeedsVfxPrefabWiring(playerPrefab)
+                                    || NeedsVfxPrefabWiring(botPrefab);
 
                 if ((missingCarModel && (File.Exists("Assets/3D/Car Blue.fbx") || File.Exists("Assets/3D/Car Red.fbx")))
-                    || needsBombPrefabFix)
+                    || needsBombPrefabFix
+                    || needsVfxPrefabs)
                 {
-                    Debug.Log("[Tron Game] Memperbarui prefab PlayerTank & BotTank (termasuk posisi aset 3D Bomb di atas kepala)...");
+                    Debug.Log("[Tron Game] Memperbarui prefab PlayerTank & BotTank (VFX Bom EMP, Shield, Trail & 3D Bomb)...");
                     DiepGameSetup.SetupCarPrefabsOnly();
                     AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh();
                     EditorPrefs.SetBool(BombVisualPrefKey, true);
+                    EditorPrefs.SetBool(VfxPrefabsKey, true);
+                }
+
+                string pausePrefabPath = "Assets/Resources/PauseOverlayPrefab.prefab";
+                bool needsPausePrefab = !File.Exists(pausePrefabPath)
+                                     || !File.ReadAllText(pausePrefabPath).Contains("PauseCloseButton");
+                if (needsPausePrefab)
+                {
+                    Debug.Log("[Tron Game] Membuat PauseOverlayPrefab menggunakan UI cyber dari Assets/UI...");
+                    DiepGameSetup.CreatePauseOverlayPrefab();
+                    AssetDatabase.SaveAssets();
+                }
+
+                if (GameSceneMissingVfxOrPause())
+                {
+                    Debug.Log("[Tron Game] Menautkan referensi VFX & Pause Menu UI ke GameScene...");
+                    DiepGameSetup.EnsureGameSceneVfxReferences();
+                    AssetDatabase.SaveAssets();
                 }
             };
         }

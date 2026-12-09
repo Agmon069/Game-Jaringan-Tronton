@@ -31,6 +31,18 @@ namespace DiepMultiplayer
             [System.NonSerialized] public bool hasStarted;
         }
 
+        [Header("Tron Trail Showcase")]
+        public TronTrailShowcaseRunner trailShowcase;
+        public bool focusTrailMode = false;
+
+        [Header("Shield Power-Up Showcase")]
+        public TronShieldVFX shieldShowcase;
+        public bool focusShieldMode = false;
+
+        [Header("EMP Bomb Power-Up Showcase")]
+        public TronEMPBombVFX empBombShowcase;
+        public bool focusEMPBombMode = false;
+
         [Header("Crash Test Lanes")]
         public CrashTestLane[] crashLanes;
         public TronExplosionVFX[] stageExplosions;
@@ -68,6 +80,34 @@ namespace DiepMultiplayer
             {
                 _cameraOriginalPos = targetCamera.transform.position;
                 _hasCameraBasePos = true;
+            }
+
+            if (trailShowcase == null)
+            {
+                trailShowcase = FindFirstObjectByType<TronTrailShowcaseRunner>(FindObjectsInactive.Include);
+            }
+            if (shieldShowcase == null)
+            {
+                shieldShowcase = FindFirstObjectByType<TronShieldVFX>(FindObjectsInactive.Include);
+            }
+            if (empBombShowcase == null)
+            {
+                empBombShowcase = FindFirstObjectByType<TronEMPBombVFX>();
+            }
+            if (trailShowcase != null && focusTrailMode)
+            {
+                _activePresetIndex = 0; // Default Hero Trail: Tron Cyan
+                if (empBombShowcase != null) empBombShowcase.loopInShowcase = false;
+            }
+            else if (shieldShowcase != null && focusShieldMode)
+            {
+                _activePresetIndex = 4; // Default Shield Power-Up Siren Gold
+                if (empBombShowcase != null) empBombShowcase.loopInShowcase = false;
+            }
+            else if (empBombShowcase != null && focusEMPBombMode)
+            {
+                _activePresetIndex = 2; // Default EMP Power-Up Neon Magenta
+                empBombShowcase.loopInShowcase = autoLoop;
             }
 
             if (crashLanes != null)
@@ -114,7 +154,10 @@ namespace DiepMultiplayer
         {
             HandleKeyboardInput();
             HandleMouseInput();
-            UpdateCrashTestLanes();
+            if (!focusTrailMode && !focusShieldMode && !focusEMPBombMode)
+            {
+                UpdateCrashTestLanes();
+            }
             UpdateCameraShake();
         }
 
@@ -126,13 +169,66 @@ namespace DiepMultiplayer
             if (kb.spaceKey.wasPressedThisFrame)
             {
                 Color c = Presets[_activePresetIndex].color;
-                CrashCenterOrSpawn(c, 1.35f, true);
-                AddCameraShake(0.45f);
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetTrailBoost(!trailShowcase.trailBoostActive);
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayPowerUp(PowerUpType.TrailBoost, Vector3.zero, true);
+                }
+                else if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.TriggerBlockFlash();
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayShieldBlock(shieldShowcase.transform.position);
+                    AddCameraShake(0.18f);
+                }
+                else if (focusEMPBombMode || empBombShowcase != null)
+                {
+                    TriggerEMPBombAt(empBombShowcase != null ? empBombShowcase.transform.position : new Vector3(0f, 0.15f, -2.5f), c, true);
+                    AddCameraShake(0.50f);
+                }
+                else
+                {
+                    CrashCenterOrSpawn(c, 1.35f, true);
+                    AddCameraShake(0.45f);
+                }
+            }
+
+            if (kb.cKey.wasPressedThisFrame && trailShowcase != null)
+            {
+                trailShowcase.ClearAllDemoTrails();
+            }
+
+            if (kb.tKey.wasPressedThisFrame && shieldShowcase != null)
+            {
+                bool nextState = !shieldShowcase.gameObject.activeSelf;
+                shieldShowcase.gameObject.SetActive(nextState);
+                if (nextState && SoundManager.Instance != null)
+                    SoundManager.Instance.PlayPowerUp(PowerUpType.Shield, shieldShowcase.transform.position, true);
+            }
+
+            if (kb.wKey.wasPressedThisFrame && shieldShowcase != null)
+            {
+                shieldShowcase.SetLowTimeWarning(!shieldShowcase.lowTimeWarning);
+            }
+
+            if (kb.eKey.wasPressedThisFrame)
+            {
+                Color c = Presets[_activePresetIndex].color;
+                TriggerEMPBombAt(empBombShowcase != null ? empBombShowcase.transform.position : new Vector3(0f, 0.15f, -2.5f), c, true);
+                AddCameraShake(0.50f);
             }
 
             if (kb.lKey.wasPressedThisFrame)
             {
                 autoLoop = !autoLoop;
+                if (trailShowcase != null && focusTrailMode)
+                {
+                    trailShowcase.isRunning = autoLoop;
+                }
+                if (empBombShowcase != null && !focusShieldMode && !focusTrailMode)
+                {
+                    empBombShowcase.loopInShowcase = autoLoop;
+                }
             }
 
             int selectedPreset = -1;
@@ -147,8 +243,26 @@ namespace DiepMultiplayer
             {
                 _activePresetIndex = selectedPreset;
                 Color c = Presets[_activePresetIndex].color;
-                CrashCenterOrSpawn(c, 1.15f, true);
-                AddCameraShake(0.30f);
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetHeroColor(c);
+                }
+                else if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.SetColors(c, GetComplementaryNeon(c));
+                    shieldShowcase.ReplayDeployAnimation();
+                }
+                else if (focusEMPBombMode || empBombShowcase != null)
+                {
+                    TriggerEMPBombAt(empBombShowcase != null ? empBombShowcase.transform.position : new Vector3(0f, 0.15f, -2.5f), c, true);
+                    AddCameraShake(0.38f);
+                }
+                else
+                {
+                    CrashCenterOrSpawn(c, 1.15f, true);
+                    AddCameraShake(0.30f);
+                }
             }
         }
 
@@ -171,15 +285,40 @@ namespace DiepMultiplayer
                     return;
                 }
 
-                // Otherwise spawn crash-shatter explosion at cursor ground point
+                // Otherwise trigger Trail Boost, Shield block flash, EMP Bomb, or crash-shatter at cursor
+                if (focusTrailMode && trailShowcase != null)
+                {
+                    trailShowcase.SetTrailBoost(!trailShowcase.trailBoostActive);
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayPowerUp(PowerUpType.TrailBoost, Vector3.zero, true);
+                    return;
+                }
+                if (focusShieldMode && shieldShowcase != null)
+                {
+                    if (!shieldShowcase.gameObject.activeSelf) shieldShowcase.gameObject.SetActive(true);
+                    shieldShowcase.TriggerBlockFlash();
+                    if (SoundManager.Instance != null) SoundManager.Instance.PlayShieldBlock(shieldShowcase.transform.position);
+                    AddCameraShake(0.18f);
+                    return;
+                }
+
                 Plane groundPlane = new Plane(Vector3.up, Vector3.zero);
                 if (groundPlane.Raycast(ray, out float enter) && enter > 0f && enter < 120f)
                 {
                     Vector3 hitPos = ray.GetPoint(enter);
-                    hitPos.y = 0.45f;
                     Color c = Presets[_activePresetIndex].color;
-                    TronExplosionVFX.SpawnCrash(hitPos, Vector3.forward, c, 1.05f, true);
-                    AddCameraShake(0.25f);
+                    if (focusEMPBombMode || empBombShowcase != null)
+                    {
+                        hitPos.y = 0.15f;
+                        Color secondary = GetComplementaryNeon(c);
+                        TronEMPBombVFX.Spawn(hitPos, 14f, c, secondary, true);
+                        AddCameraShake(0.38f);
+                    }
+                    else
+                    {
+                        hitPos.y = 0.45f;
+                        TronExplosionVFX.SpawnCrash(hitPos, Vector3.forward, c, 1.05f, true);
+                        AddCameraShake(0.25f);
+                    }
                 }
             }
         }
@@ -206,6 +345,26 @@ namespace DiepMultiplayer
             }
 
             return bestLane;
+        }
+
+        private void TriggerEMPBombAt(Vector3 position, Color primary, bool playAudio)
+        {
+            Color secondary = GetComplementaryNeon(primary);
+            if (empBombShowcase != null && Vector3.Distance(empBombShowcase.transform.position, position) < 0.25f)
+            {
+                empBombShowcase.TriggerEMPDetonation(empBombShowcase.maxRadius, primary, secondary, playAudio);
+            }
+            else
+            {
+                TronEMPBombVFX.Spawn(position, 14f, primary, secondary, playAudio);
+            }
+        }
+
+        private static Color GetComplementaryNeon(Color primary)
+        {
+            // Pair Cyan with Magenta, and everything else with iconic Tron Cyan
+            bool isCyan = primary.b > 0.8f && primary.g > 0.7f && primary.r < 0.3f;
+            return isCyan ? new Color(0.95f, 0.18f, 0.90f) : new Color(0.0f, 0.95f, 1.0f);
         }
 
         private void CrashCenterOrSpawn(Color color, float scale, bool playAudio)
@@ -329,8 +488,15 @@ namespace DiepMultiplayer
             EnsureGUIStyles();
 
             NeonPreset active = Presets[_activePresetIndex];
-            GUILayout.BeginArea(new Rect(18f, 18f, 360f, 195f), _boxStyle);
-            GUILayout.Label("TRON CAR CRASH & SHATTER VFX", _titleStyle);
+            bool trailMode = focusTrailMode && trailShowcase != null;
+            bool shieldMode = !trailMode && focusShieldMode && shieldShowcase != null;
+            bool empMode = !trailMode && !shieldMode && (focusEMPBombMode || empBombShowcase != null);
+
+            GUILayout.BeginArea(new Rect(18f, 18f, 400f, (trailMode || shieldMode) ? 230f : 200f), _boxStyle);
+            string title = trailMode
+                ? "TRON LIGHT-RIBBON TRAIL VFX"
+                : (shieldMode ? "TRON HEX ENERGY SHIELD VFX" : (empMode ? "TRON EMP BOMB POWER-UP VFX" : "TRON CAR CRASH & SHATTER VFX"));
+            GUILayout.Label(title, _titleStyle);
             GUILayout.Space(4f);
 
             Color prev = GUI.color;
@@ -338,12 +504,44 @@ namespace DiepMultiplayer
             GUILayout.Label($"Active Neon : {active.label}", _labelStyle);
             GUI.color = prev;
 
-            GUILayout.Label($"Auto Crash-Test : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
-            GUILayout.Space(6f);
-            GUILayout.Label("[SPACE]      Crash & Shatter Center Car", _labelStyle);
-            GUILayout.Label("[LEFT CLICK] Smash Car / Spawn at Cursor", _labelStyle);
-            GUILayout.Label("[1 - 6]      Switch Neon Color & Crash Test", _labelStyle);
-            GUILayout.Label("[L]          Toggle Auto Crash-Test Loop", _labelStyle);
+            if (trailMode)
+            {
+                GUILayout.Label($"Trail Boost : {(trailShowcase.trailBoostActive ? "BOOSTED (WIDE)" : "NORMAL")}  |  Drive: {(trailShowcase.isRunning ? "ON" : "PAUSED")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE / CLICK] Toggle Trail Boost Power-Up", _labelStyle);
+                GUILayout.Label("[1 - 6]         Switch Hero Light-Ribbon Color", _labelStyle);
+                GUILayout.Label("[C]             Clear Active Trail Walls", _labelStyle);
+                GUILayout.Label("[L]             Pause / Resume Light Cycles", _labelStyle);
+                GUILayout.Label("[E]             Trigger EMP Bomb Blast", _labelStyle);
+            }
+            else if (shieldMode)
+            {
+                GUILayout.Label($"Shield State: {(shieldShowcase.gameObject.activeSelf ? "ACTIVE" : "OFF")}  |  Warning: {(shieldShowcase.lowTimeWarning ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE / CLICK] Test Shield Block Impact Flash", _labelStyle);
+                GUILayout.Label("[T]             Toggle Shield Deploy On / Off", _labelStyle);
+                GUILayout.Label("[W]             Toggle Low-Timer Warning Pulse", _labelStyle);
+                GUILayout.Label("[1 - 6]         Switch Shield Neon Color", _labelStyle);
+                GUILayout.Label("[E]             Trigger EMP Bomb Blast", _labelStyle);
+            }
+            else if (empMode)
+            {
+                GUILayout.Label($"Auto-Loop   : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE / E]  Detonate EMP Bomb Blast", _labelStyle);
+                GUILayout.Label("[LEFT CLICK] Spawn EMP Bomb at Cursor", _labelStyle);
+                GUILayout.Label("[1 - 6]      Switch EMP Color & Detonate", _labelStyle);
+                GUILayout.Label("[L]          Toggle Auto-Loop Showcase", _labelStyle);
+            }
+            else
+            {
+                GUILayout.Label($"Auto-Loop   : {(autoLoop ? "ON" : "OFF")}", _labelStyle);
+                GUILayout.Space(6f);
+                GUILayout.Label("[SPACE]      Crash & Shatter Center Car", _labelStyle);
+                GUILayout.Label("[LEFT CLICK] Smash Car / Spawn at Cursor", _labelStyle);
+                GUILayout.Label("[1 - 6]      Switch Neon Color & Crash Test", _labelStyle);
+                GUILayout.Label("[L]          Toggle Auto Crash-Test Loop", _labelStyle);
+            }
             GUILayout.EndArea();
         }
 
